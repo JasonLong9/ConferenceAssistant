@@ -1,5 +1,15 @@
 # ConferenceAssistant Plus - 智能会议助手
 
+## 启动会议知识库与问答
+
+按照 [MySQL、Milvus 和 Redis 启动说明](docs/milvus_mysql_retrieval.md#本机启动) 配置数据库和本地模型。先在 `frontend` 运行 `npm ci` 与 `npm run build`，再分别启动 `python scripts/run_agent_api.py` 和 `python scripts/run_processing_worker.py`。两者使用相同的 MySQL DSN 和处理文件目录。打开 `http://127.0.0.1:8090/api/agent`，即可使用 React 页面上传资料、查看 SSE 进度及按会议问答。
+
+根目录 `docker-compose.yml` 对应下文的旧音频服务 `web_service:app`。会议知识库使用 `deploy/mysql`、`deploy/milvus`、`deploy/redis` 下的容器配置和上述 API、worker 入口。
+
+新增独立会议 RAG 阶段一：SQLite 原文与来源、Chroma 向量检索、真实时间边界分块、版本替换及可追溯回答。运行与验收见 [阶段一说明](docs/stage_one.md)。旧音频链路保持独立。
+
+离线检索实验新增 RRF 后的本地 ONNX Reranker，支持效果与耗时成对比较，见 [离线精排实验](docs/offline_reranker.md)。
+
 ConferenceAssistant Plus 是一个完整的AI驱动会议处理系统，提供音频转写、发言人识别、会议纪要生成以及基于会议内容的**智能问答**功能。让会议记录和信息查询变得简单高效。
 
 ## ✨ 核心特性
@@ -535,4 +545,14 @@ A: 支持私有部署，音频文件本地处理，仅文本内容发送至API
 
 **让AI为你的会议管理赋能！** 🚀
 
-如有问题或建议，欢迎通过 [Issues](https://github.com/your-repo/ConferenceAssistant/issues) 联系我们。 
+如有问题或建议，欢迎通过 [Issues](https://github.com/your-repo/ConferenceAssistant/issues) 联系我们。
+# ConferenceAssistant Agent 快速演示
+
+无需模型凭据或会议数据即可运行离线 Mock 演示：
+
+```powershell
+python scripts/run_agent_api.py --mock --port 8090
+```
+
+访问 `http://127.0.0.1:8090/api/agent`。完整说明见 [docs/stage_four_b.md](docs/stage_four_b.md)。
+

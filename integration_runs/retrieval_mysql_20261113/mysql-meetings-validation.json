@@ -1,0 +1,79 @@
+{
+  "server": "8.0.26",
+  "migration_and_provenance": "passed",
+  "seed_meetings": 12000,
+  "queries": {
+    "first_page": {
+      "without_index": {
+        "explain": {
+          "id": 1,
+          "select_type": "SIMPLE",
+          "table": "meetings",
+          "partitions": null,
+          "type": "ALL",
+          "possible_keys": null,
+          "key": null,
+          "key_len": null,
+          "ref": null,
+          "rows": 12002,
+          "filtered": 0.02,
+          "Extra": "Using where; Using filesort"
+        },
+        "median_ms": 10.514600013266318
+      },
+      "with_index": {
+        "explain": {
+          "id": 1,
+          "select_type": "SIMPLE",
+          "table": "meetings",
+          "partitions": null,
+          "type": "ref",
+          "possible_keys": "meetings_visible_page",
+          "key": "meetings_visible_page",
+          "key_len": "2",
+          "ref": "const",
+          "rows": 6001,
+          "filtered": 100.0,
+          "Extra": null
+        },
+        "median_ms": 0.4778000002261251
+      }
+    },
+    "cursor_page": {
+      "without_index": {
+        "explain": {
+          "id": 1,
+          "select_type": "SIMPLE",
+          "table": "meetings",
+          "partitions": null,
+          "type": "ALL",
+          "possible_keys": "PRIMARY",
+          "key": null,
+          "key_len": null,
+          "ref": null,
+          "rows": 12002,
+          "filtered": 0.01,
+          "Extra": "Using where; Using filesort"
+        },
+        "median_ms": 11.762750014895573
+      },
+      "with_index": {
+        "explain": {
+          "id": 1,
+          "select_type": "SIMPLE",
+          "table": "meetings",
+          "partitions": null,
+          "type": "range",
+          "possible_keys": "PRIMARY,meetings_visible_page",
+          "key": "meetings_visible_page",
+          "key_len": "812",
+          "ref": null,
+          "rows": 6002,
+          "filtered": 100.0,
+          "Extra": "Using index condition"
+        },
+        "median_ms": 0.4371999966679141
+      }
+    }
+  }
+}

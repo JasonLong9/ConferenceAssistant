@@ -1,0 +1,19 @@
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: conference
+      MYSQL_USER: conference
+      MYSQL_PASSWORD: ${CONFERENCE_MYSQL_PASSWORD:?Set an application password}
+      MYSQL_ROOT_PASSWORD: ${CONFERENCE_MYSQL_ROOT_PASSWORD:?Set a root password}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin"]
+    volumes:
+      - ${CONFERENCE_MYSQL_DATA_DIR:?Set an absolute MySQL data directory}:/var/lib/mysql
+    ports:
+      - "127.0.0.1:${CONFERENCE_MYSQL_PORT:-33318}:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      start_period: 45s
+      retries: 12

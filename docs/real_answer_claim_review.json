@@ -1,0 +1,45 @@
+{
+  "report": "docs/real_transcript_demo.json",
+  "method": "人工逐条对照实际模型回答与完整检索片段；并非通用自动语义判断",
+  "scope": "确认回答忠实于真实 ASR 输出，不等同于听音人工校正、现实人名/身份核验或说话人聚类准确率",
+  "question": "根据这段转录，段校长被如何介绍？",
+  "citation": "S1",
+  "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+  "speaker_id": "Speaker_0",
+  "chunk_time_range": [30.0, 57.94],
+  "claims": [
+    {
+      "id": "R1",
+      "claim": "段校长被介绍为业务比较精通的",
+      "number_valid": true,
+      "evidence_relevant": true,
+      "semantic_support": true,
+      "support_quote": "这个是我们段校长\n他是业务比较精通的",
+      "original_segment_ids": ["asr-0002", "asr-0003"],
+      "original_time_range": [36.68, 50.58],
+      "reason": "相邻同说话人片段先介绍段校长，随后以他描述业务精通；回答没有添加职务、单位或能力细节。"
+    },
+    {
+      "id": "R2",
+      "claim": "资料还提到他们都是我们书记员",
+      "number_valid": true,
+      "evidence_relevant": true,
+      "semantic_support": true,
+      "support_quote": "他们都是我们书记员",
+      "original_segment_ids": ["asr-0005"],
+      "original_time_range": [54.120000000000005, 57.94],
+      "reason": "回答逐字引用原文，但没有把书记员身份强行归给段校长。该句对问题的直接帮助有限。"
+    },
+    {
+      "id": "R3",
+      "claim": "资料未说明书记员表述与段校长介绍的具体关系",
+      "number_valid": true,
+      "evidence_relevant": true,
+      "semantic_support": true,
+      "support_quote": "这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员",
+      "original_segment_ids": ["asr-0002", "asr-0003", "asr-0004", "asr-0005"],
+      "reason": "核对本次全部三条检索片段，均无关系说明。此处仅表示当前片段证据有限，不能扩展成整场会议或现实中不存在关系。"
+    }
+  ],
+  "verdict": "本次固定回答的主张与出处吻合；不代表一般问题引用错误已解决"
+}

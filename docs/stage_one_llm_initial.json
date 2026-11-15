@@ -1,0 +1,59 @@
+{
+  "embedding": "Xenova/bge-small-zh-v1.5/onnx/model_quantized.onnx-cls-v1",
+  "source": "existing output minutes",
+  "limitations": [
+    "minutes contain possible transcription/summary errors",
+    "no original timed speech text in current example JSON",
+    "no retrieval quality evaluation or semantic citation review"
+  ],
+  "chunks_per_meeting": {
+    "meeting-134939": 3,
+    "meeting-154238": 3
+  },
+  "question": "会议提出了哪些结论与行动项？",
+  "response": {
+    "answer": "根据资料，会议提出的结论与行动项如下：\n\n1. **科学补硒推广**：加强硒缺乏地区科普教育，推动科学补硒产品（如“小蓝猫”）应用。[S2]\n2. **法规完善**：持续优化保健食品法规，确保安全性与国际接轨。[S2]\n3. **健康政策落实**：呼吁多方协作完善国民健康政策，支持“健康中国”目标实现。[S2]\n\n资料中明确列出上述三项为“结论与行动项”。[S2] 此外，[S1] 仅提及“国战略的宏观意义与行动呼吁”，未列出具体结论或行动项内容。[S1]",
+    "sources": [
+      {
+        "citation": "S2",
+        "chunk_id": "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "meeting_id": "meeting-134939",
+        "meeting_name": "硒元素与健康中国研讨会",
+        "content": "# 会议纪要\n\n**会议纪要**\n\n**会议主题**：硒元素与健康中国研讨会  \n**会议时间**：未明确（根据内容推断为近期）  \n**会议地点**：未明确（可能为线上或线下结合形式）  \n**主要参会人员**：  \n- 中国健康教育协会会长  \n- 中国卫生协会会长  \n- 卫生部原副部长  \n- 中国保健协会荣誉会长  \n- 中国卫生监督协会会长张富楼  \n- 医院原副院长、保健医生高存后  \n- 中国人民解放军总医院高干科主任、邓小平专职保健医生胡事娘  \n- 中国保障协会理事王中  \n- 《英天》副董事长、有机硒发明人王序心  \n\n---\n\n### **讨论要点**  \n1. **硒元素的科学价值与健康作用**  \n   - 硒是人体必需微量元素，缺乏会导致40多种疾病。  \n   - 中国22个省份缺硒，威胁“健康中国”目标。  \n   - 硒的功能：增强免疫力、抗氧化、抗衰老，对心血管、消化及呼吸系统有重要作用。  \n   - 南京鹰田公司开发的“小蓝猫”硒产品（破壁纳米技术）获国家批准，具有生理活性支持作用。  \n\n2. **保健食品法规与安全性**  \n   - 中国",
+        "source_type": "minutes",
+        "chunk_index": 0,
+        "source_version": "f27c39e4de5edb7f5ed93fa3c8712c84a09f3b0013cad65bfe599b3ff57da1ae",
+        "speaker_id": null,
+        "start_time": null,
+        "end_time": null,
+        "score": 0.5530978441238403,
+        "score_type": "cosine_distance",
+        "retrieval_method": "vector"
+      },
+      {
+        "citation": "S1",
+        "chunk_id": "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+        "meeting_id": "meeting-134939",
+        "meeting_name": "硒元素与健康中国研讨会",
+        "content": "国战略的宏观意义与行动呼吁。  \n\n---  \n**纪要整理人**：根据录音文本整理（具体人员未标注）",
+        "source_type": "minutes",
+        "chunk_index": 2,
+        "source_version": "f27c39e4de5edb7f5ed93fa3c8712c84a09f3b0013cad65bfe599b3ff57da1ae",
+        "speaker_id": null,
+        "start_time": null,
+        "end_time": null,
+        "score": 0.42103034257888794,
+        "score_type": "cosine_distance",
+        "retrieval_method": "vector"
+      }
+    ],
+    "mode": "llm"
+  },
+  "live_llm_called": true,
+  "global_meeting_ids": [
+    "meeting-134939",
+    "meeting-154238"
+  ],
+  "duplicate_ingest_check": "passed",
+  "meeting_filter_check": "passed"
+}

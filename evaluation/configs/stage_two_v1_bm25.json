@@ -1,0 +1,10 @@
+{
+  "corpus_dir": "eval_data/stage_two_v1",
+  "questions": "annotations/stage_two_v1/questions.ai_proposed.jsonl",
+  "tokenizer": "unicode-cjk-char-bigram-v1",
+  "k1": 1.5,
+  "b": 0.75,
+  "ranking": ["bm25_score_descending", "chunk_id_ascending"],
+  "top_k": [1, 2, 3, 5],
+  "offline": true
+}

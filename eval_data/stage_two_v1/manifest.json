@@ -1,0 +1,224 @@
+{
+  "chunk_count": 9,
+  "chunks_jsonl_sha256": "0d7848c1c87de95b183806fd3e7041024e7c9796e38815ab34ba77277afa66aa",
+  "code": {
+    "code_fingerprint": "9a1a090ccfe966c6ef818b6d57ba0f1a7260946ed36f5860a6e50fec2f67ef1c",
+    "files": {
+      "meeting_rag/chunks.py": "deb171926b87dd20f2c43d64b4a0eb7881d3b09aebf0998fdd3b9e5e17cd88c2",
+      "meeting_rag/corpus.py": "b9cd753af1dcfe4919f629bd6a4c49b3b0d5445e492a05bf147af7d61559b7a1",
+      "meeting_rag/service.py": "3c67ec74b59e0576adc886307cff70d96b6432a10bb9e3aa84ff48926c73115e",
+      "meeting_rag/vectors.py": "8945bac1e46123920649953ddffc0213cb510e444c107a9ff831d248b21ee905",
+      "scripts/demo_stage_one.py": "54c75ed672c4065674014cc53982cb03d4f58a7b77ad0777ec6d560067cad280",
+      "scripts/prepare_eval_corpus.py": "4a145eb1f84feaeb38bbb3c518b00fbc7942766dd9d1405567bcef799f3a3b64",
+      "scripts/verify_real_rag.py": "643a8ecda58b1c687170aa850eabc3a81317e7d669b2cbb4ee3564ba45ca2d17"
+    },
+    "git_commit": null,
+    "note": "file hashes identify working code, including uncommitted changes"
+  },
+  "corpus_fingerprint": "ab5648cf56029bf65b8eb6f20d8525d6baecffa778cd9594005d14800b420424",
+  "corpus_version": "stage_two_v1",
+  "embedding": {
+    "actual_collection_configurations": [
+      {
+        "collection_configuration": {
+          "embedding_function": null,
+          "hnsw": {
+            "ef_construction": 100,
+            "ef_search": 100,
+            "max_neighbors": 16,
+            "resize_factor": 1.2,
+            "space": "cosine",
+            "sync_threshold": 1000
+          },
+          "spann": null
+        },
+        "collection_metadata": {
+          "hnsw:space": "cosine"
+        },
+        "collection_name": "meetings-dca211a6c949ec63",
+        "dimension": 512,
+        "source": ".rag-data"
+      },
+      {
+        "collection_configuration": {
+          "embedding_function": null,
+          "hnsw": {
+            "ef_construction": 100,
+            "ef_search": 100,
+            "max_neighbors": 16,
+            "resize_factor": 1.2,
+            "space": "cosine",
+            "sync_threshold": 1000
+          },
+          "spann": null
+        },
+        "collection_metadata": {
+          "hnsw:space": "cosine"
+        },
+        "collection_name": "meetings-dca211a6c949ec63",
+        "dimension": 512,
+        "source": ".rag-real"
+      }
+    ],
+    "current_adapter_configuration": {
+      "max_tokens": 512,
+      "normalize": "L2",
+      "pooling": "CLS",
+      "provider": "CPUExecutionProvider",
+      "query_instruction": null
+    },
+    "identity": "Xenova/bge-small-zh-v1.5/onnx/model_quantized.onnx-cls-v1",
+    "limitation": "current adapter settings are code evidence, not historical runtime attestation",
+    "provenance": {
+      "cache_only": true,
+      "downloads_performed": false,
+      "index_build_revision": "unknown: not recorded at ingestion; cached revision is not proof of build revision",
+      "local_cached_snapshots": [
+        {
+          "files": {
+            "onnx/model_quantized.onnx": {
+              "bytes": 24010842,
+              "sha256": "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc"
+            },
+            "tokenizer.json": {
+              "bytes": 439125,
+              "sha256": "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26"
+            }
+          },
+          "revision": "75c43b069aac4d136ba6bc1122f995fedcfd2781"
+        }
+      ],
+      "missing": [
+        "historical model/tokenizer file hashes at index build time"
+      ]
+    }
+  },
+  "fingerprint_definition": "SHA256 canonical JSON of schema_version, corpus_version, full exported chunk rows (including existing source timestamps), meeting versions, embedding identity, local model provenance, adapter and vector configurations; no generation time or absolute paths",
+  "limitations": [
+    "Two minutes documents have similar topics; independent meeting provenance is unverified.",
+    "Only one real 60-second transcript excerpt; one speaker is Unknown; speaker identities are not human verified.",
+    "Minutes speaker/time fields are null; confidence and original segment IDs were never stored in chunk rows.",
+    "No labels or retrieval metrics are included. Historical embedding revision and ingestion configuration are incompletely recorded."
+  ],
+  "meetings": [
+    {
+      "chunk_count": 3,
+      "chunking": {
+        "builder_version": "segment-builder-v1",
+        "builder_version_basis": "current builder code",
+        "historical_config_persisted_in_sqlite": false,
+        "missing": [
+          "authoritative ingestion configuration stored with source database"
+        ],
+        "note": "parameters come from existing scripts, not a persisted ingestion receipt; not inferred from chunk length",
+        "parameter_basis": "scripts\\demo_stage_one.py",
+        "report_source_version_match": true,
+        "reported_parameters": {
+          "max_chars": 500,
+          "max_pause_seconds": 3
+        }
+      },
+      "content_fingerprint": "a66ebbd4360ca1d904cb1323a6eb3ad6612b8dd354c8f761f926e005fb9eff0d",
+      "meeting_id": "meeting-134939",
+      "meeting_name": "硒元素与健康中国研讨会",
+      "ready_version": "4b24b6482d8cc6f6432805d248424d222223c95fbb568dc7023ff6eec24e2c01",
+      "source_directory": ".rag-data",
+      "source_version": "f27c39e4de5edb7f5ed93fa3c8712c84a09f3b0013cad65bfe599b3ff57da1ae"
+    },
+    {
+      "chunk_count": 3,
+      "chunking": {
+        "builder_version": "segment-builder-v1",
+        "builder_version_basis": "current builder code",
+        "historical_config_persisted_in_sqlite": false,
+        "missing": [
+          "authoritative ingestion configuration stored with source database"
+        ],
+        "note": "parameters come from existing scripts, not a persisted ingestion receipt; not inferred from chunk length",
+        "parameter_basis": "scripts\\demo_stage_one.py",
+        "report_source_version_match": false,
+        "reported_parameters": {
+          "max_chars": 500,
+          "max_pause_seconds": 3
+        }
+      },
+      "content_fingerprint": "ac8658bb16375c00fb125e4fa7f0ddba89adcd0af82f372b1f65cd4d37a0e104",
+      "meeting_id": "meeting-154238",
+      "meeting_name": "第二届西文化节集影天西高层论坛",
+      "ready_version": "db7d5ae6ae90300cf9c09cc0d569fa8ae9ba5e660c66b3533da8b68fb5b2b4c5",
+      "source_directory": ".rag-data",
+      "source_version": "192cb8122a5a8728fc6178d71164412768b4067f2c7c41303b61c931232c3339"
+    },
+    {
+      "chunk_count": 3,
+      "chunking": {
+        "builder_version": "segment-builder-v1",
+        "builder_version_basis": "current builder code",
+        "historical_config_persisted_in_sqlite": false,
+        "missing": [
+          "authoritative ingestion configuration stored with source database"
+        ],
+        "note": "parameters come from existing scripts, not a persisted ingestion receipt; not inferred from chunk length",
+        "parameter_basis": "scripts\\verify_real_rag.py",
+        "report_source_version_match": true,
+        "reported_parameters": {
+          "max_chars": 300,
+          "max_pause_seconds": 3
+        }
+      },
+      "content_fingerprint": "98241048445f06e17b08147e8fe680d30c753b7f5534dc3ca415c704c7d919a7",
+      "meeting_id": "real-arbitration-excerpt",
+      "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+      "ready_version": "a68bd48785d90a99c276e17611af035328fcbd901185cbacfa6a9ff45bf33b89",
+      "source_directory": ".rag-real",
+      "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79"
+    }
+  ],
+  "protected_files_sha256": {
+    "docs/stage_one_llm_initial.json": "3ebfc45230b0216c316b74232555cf7455c13d2e41816e54c70a0c2688e149cd",
+    "tests/rag/fixtures/first_citation_mismatch.json": "9ede7fb6e3548463982184014689e9c09fb0c582348c21fa0b1482edc1569419"
+  },
+  "schema_version": 1,
+  "source_type_counts": {
+    "minutes": 6,
+    "transcript": 3
+  },
+  "sources": [
+    {
+      "directory": ".rag-data",
+      "meeting_ids": [
+        "meeting-134939",
+        "meeting-154238"
+      ],
+      "source_files_sha256": {
+        "chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/data_level0.bin": "5f749b26d599f164800e9b7c7629cb47a488654ee9f8ece6306ebac396164624",
+        "chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/header.bin": "5c8a407226e15554f8aa5e2dc70831bc8e464bd1433ac370e1dc9bef7e839d5a",
+        "chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/length.bin": "60f22f86f39c592535726f5213e2cf4b84d6bf44ac36b53c7bdba22b43272948",
+        "chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/link_lists.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "chroma/chroma.sqlite3": "aafeb21f755c7677246db175f5715db40317407140eae62fa0aa88fc6b48d600",
+        "chunks.sqlite3": "0963e746f48c728ec315727591bcc747c86b66a0c7e986b2322211d375123ef2"
+      }
+    },
+    {
+      "directory": ".rag-real",
+      "meeting_ids": [
+        "real-arbitration-excerpt"
+      ],
+      "source_files_sha256": {
+        "chroma/6657e02e-bde3-461b-9e41-57918759f1f9/data_level0.bin": "b1fda39203ad3fcf0dce98bda8052965b0d30478a5bead00933faa25e5b6f5fd",
+        "chroma/6657e02e-bde3-461b-9e41-57918759f1f9/header.bin": "5c8a407226e15554f8aa5e2dc70831bc8e464bd1433ac370e1dc9bef7e839d5a",
+        "chroma/6657e02e-bde3-461b-9e41-57918759f1f9/length.bin": "25eafa5100cadd3c6d6dbd6b59934988b1b4cb9ff22f6f4a5d0ba139bfce8c18",
+        "chroma/6657e02e-bde3-461b-9e41-57918759f1f9/link_lists.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "chroma/chroma.sqlite3": "f40c0c87c4848c84bad0df75262fad8e5e34ee0a45c33229a406d222e468d5fe",
+        "chunks.sqlite3": "c800ae5b969d1e837153ffecdc843932b86cbf51190baa8f5929ef400a74e6a1"
+      }
+    }
+  ],
+  "validation": {
+    "expected_chunks": 9,
+    "expected_meetings": 3,
+    "frozen_stage_one_unchanged": true,
+    "source_files_unchanged": true,
+    "sqlite_chroma_public_api": "passed on temporary copies"
+  }
+}

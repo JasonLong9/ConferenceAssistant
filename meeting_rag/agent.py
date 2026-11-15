@@ -1,0 +1,338 @@
+"""Small, provenance-first LangGraph-style QA workflow.
+
+The workflow is deliberately independent from the production RAG service.  A
+retriever and an LLM adapter are injected, which keeps tests deterministic and
+prevents evaluation-only indexes from becoming a production dependency.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, TypedDict
+
+
+MAX_RETRIES = 2
+_CITATION_RE = re.compile(r"\[([^\[\]]+)\]")
+
+
+class AgentState(TypedDict, total=False):
+    question: str
+    meeting_id: Optional[str]
+    top_k: int
+    retrieval_results: List[Dict[str, Any]]
+    evidence_sufficient: bool
+    evidence_reason: str
+    retryable: bool
+    semantic_support: Dict[str, Optional[bool]]
+    answer: str
+    citations: List[str]
+    citation_checks: List[Dict[str, Any]]
+    retry_count: int
+    max_retries: int
+    failure_reason: Optional[str]
+    status: str
+    trace: List[Dict[str, Any]]
+    retrieval_error: Optional[str]
+    retrieval_unchanged: bool
+    scope_complete: bool
+    generation_error: Optional[str]
+    _claims: List[Dict[str, Any]]
+    _citation_passed: bool
+
+
+Retriever = Callable[[str, Optional[str], int], List[Dict[str, Any]]]
+EvidenceChecker = Callable[[str, List[Dict[str, Any]]], Any]
+SemanticChecker = Callable[[str, Dict[str, Any], Dict[str, Any]], Optional[bool]]
+Generator = Callable[[str, List[Dict[str, Any]]], Any]
+
+
+def _trace(state: AgentState, node: str, **details: Any) -> None:
+    state.setdefault("trace", []).append({"node": node, **details})
+
+
+def _normalise_generated(value: Any) -> Dict[str, Any]:
+    if isinstance(value, str):
+        return {"answer": value, "claims": []}
+    if not isinstance(value, dict) or not isinstance(value.get("answer"), str):
+        raise ValueError("generator must return a string or {answer: str, claims: list}")
+    claims = value.get("claims", [])
+    if not isinstance(claims, list):
+        raise ValueError("generator claims must be a list")
+    return {"answer": value["answer"], "claims": claims}
+
+
+def _citation_ids(answer: str) -> List[str]:
+    return list(dict.fromkeys(_CITATION_RE.findall(answer)))
+
+
+@dataclass
+class QAWorkflow:
+    retriever: Retriever
+    generator: Generator
+    evidence_checker: Optional[EvidenceChecker] = None
+    semantic_checker: Optional[SemanticChecker] = None
+    max_retries: int = MAX_RETRIES
+    initial_top_k: int = 3
+
+    def _retrieve(self, state: AgentState) -> None:
+        previous = state.get("retrieval_results", [])
+        state.update(answer="", citations=[], citation_checks=[], _claims=[],
+                     _citation_passed=False, semantic_support={}, generation_error=None,
+                     failure_reason=None, evidence_sufficient=False)
+        attempt_k = self.initial_top_k * (state.get("retry_count", 0) + 1)
+        _trace(state, "retrieve", top_k=attempt_k, meeting_id=state.get("meeting_id"))
+        try:
+            docs = self.retriever(state["question"], state.get("meeting_id"), attempt_k)
+            if docs is None:
+                raise ValueError("retriever returned None")
+            if state.get("meeting_id") and any(d.get("meeting_id") != state["meeting_id"] for d in docs):
+                raise ValueError("retriever violated meeting scope")
+            state["retrieval_results"] = [dict(doc) for doc in docs]
+            def signature(rows):
+                return [(d.get("chunk_id"), d.get("content"), d.get("meeting_id"),
+                         d.get("source_version"), d.get("chunk_index"), d.get("source_type"))
+                        for d in rows]
+            state["retrieval_unchanged"] = bool(previous) and signature(previous) == signature(state["retrieval_results"])
+            indices = [d.get("chunk_index") for d in state["retrieval_results"]]
+            state["scope_complete"] = bool(indices) and all(isinstance(i, int) and i >= 0 for i in indices) and sorted(set(indices)) == list(range(len(set(indices))))
+            state["retrieval_error"] = None
+        except Exception as exc:  # adapters must not bring down the request
+            state["retrieval_results"] = []
+            state["retrieval_error"] = f"{type(exc).__name__}: {exc}"
+            state["failure_reason"] = "retrieval_error"
+
+    def _check_evidence(self, state: AgentState) -> None:
+        docs = state.get("retrieval_results", [])
+        valid = all(isinstance(d.get("chunk_id"), str) and isinstance(d.get("content"), str) and d.get("content") for d in docs)
+        if not docs or not valid or state.get("retrieval_error"):
+            state["evidence_sufficient"] = False
+            state["evidence_reason"] = "no_valid_retrieval_evidence"
+            state["retryable"] = True
+        elif self.evidence_checker is None:
+            state["evidence_sufficient"] = False
+            state["evidence_reason"] = "semantic_evidence_checker_required"
+        else:
+            try:
+                verdict = self.evidence_checker(state["question"], docs)
+                if isinstance(verdict, tuple):
+                    sufficient, reason = verdict
+                    support = {}
+                    retryable = True
+                elif isinstance(verdict, dict):
+                    sufficient = verdict.get("sufficient", False)
+                    reason = verdict.get("reason", "checked_by_injected_checker")
+                    support = verdict.get("semantic_support", {})
+                    retryable = bool(verdict.get("retryable", True))
+                else:
+                    sufficient, reason = verdict, "checked_by_injected_checker"
+                    support = {}
+                    retryable = True
+                state["evidence_sufficient"] = bool(sufficient)
+                state["evidence_reason"] = str(reason)
+                state["retryable"] = retryable
+                if not state["evidence_sufficient"] and state.get("retrieval_unchanged"):
+                    state["retryable"] = False
+                    state["evidence_reason"] += "；扩大 Top-K 未增加新的有效证据，停止重复重试"
+                state["semantic_support"] = {str(k): v for k, v in support.items()} if isinstance(support, dict) else {}
+                if not state["evidence_sufficient"]:
+                    state["failure_reason"] = "insufficient_evidence"
+            except Exception as exc:
+                state["evidence_sufficient"] = False
+                state["evidence_reason"] = f"evidence_checker_error: {exc}"
+                state["failure_reason"] = "evidence_checker_error"
+                state["retryable"] = False
+        _trace(state, "evidence_check", sufficient=state["evidence_sufficient"], reason=state.get("evidence_reason"))
+
+    def _generate(self, state: AgentState) -> None:
+        if not state.get("evidence_sufficient"):
+            return
+        try:
+            generated = _normalise_generated(self.generator(state["question"], state["retrieval_results"]))
+            state["answer"] = generated["answer"]
+            state["citations"] = _citation_ids(state["answer"])
+            state["_claims"] = generated["claims"]  # internal, omitted from public contract below
+            state["generation_error"] = None
+        except Exception as exc:
+            state["answer"] = ""
+            state["citations"] = []
+            state["_claims"] = []
+            state["generation_error"] = f"{type(exc).__name__}: {exc}"
+            state["failure_reason"] = "generation_error"
+            state["retryable"] = False
+        _trace(state, "generate", citation_count=len(state.get("citations", [])))
+
+    def _check_citations(self, state: AgentState) -> bool:
+        if not state.get("evidence_sufficient") or state.get("generation_error"):
+            state["failure_reason"] = state.get("failure_reason") or "evidence_or_generation_failure"
+            return False
+        docs = state.get("retrieval_results", [])
+        by_id = {d.get("chunk_id"): d for d in docs}
+        aliases = {f"S{i}": d.get("chunk_id") for i, d in enumerate(docs, 1)}
+        citations = state.get("citations", [])
+        checks: List[Dict[str, Any]] = []
+        all_valid = bool(citations)
+        for citation in citations:
+            resolved = aliases.get(citation, citation)
+            valid = resolved in by_id
+            checks.append({"citation": citation, "resolved_chunk_id": resolved if valid else None, "id_valid": valid})
+            all_valid = all_valid and valid
+        claims = state.get("_claims", [])
+        claim_support_known = True
+        if not claims:
+            claim_support_known = False
+        for claim in claims:
+            if not isinstance(claim, dict):
+                claim_support_known = False
+            claim_citations = claim.get("citations", []) if isinstance(claim, dict) else []
+            if not claim_citations or not isinstance(claim_citations, list):
+                claim_support_known = False
+                continue
+            resolved_ids = [aliases.get(c, c) for c in claim_citations]
+            valid_ids = [rid for rid in resolved_ids if rid in by_id]
+            joint_semantic: Optional[bool] = None
+            if len(valid_ids) > 1 and self.semantic_checker is not None and isinstance(claim, dict):
+                try:
+                    joint_docs = [by_id[rid] for rid in valid_ids]
+                    combined = dict(joint_docs[0])
+                    combined["chunk_id"] = "+".join(valid_ids)
+                    combined["content"] = "\n\n".join(d.get("content", "") for d in joint_docs)
+                    combined["chunk_index"] = None
+                    joint_semantic = self.semantic_checker(state["question"], claim, combined)
+                except Exception as exc:
+                    state["failure_reason"] = f"semantic_checker_error: {exc}"
+                    joint_semantic = None
+            for citation in claim_citations:
+                resolved = aliases.get(citation, citation)
+                valid = resolved in by_id
+                semantic: Optional[bool] = joint_semantic if joint_semantic is not None else None
+                if valid and semantic is None and self.semantic_checker is not None and isinstance(claim, dict):
+                    try:
+                        semantic = self.semantic_checker(state["question"], claim, by_id[resolved])
+                    except Exception as exc:
+                        state["failure_reason"] = f"semantic_checker_error: {exc}"
+                        semantic = None
+                checks.append({"citation": citation, "resolved_chunk_id": resolved if valid else None, "id_valid": valid, "semantic_support": semantic, "claim": claim.get("text") if isinstance(claim, dict) else None})
+                all_valid = all_valid and valid
+                if semantic is not True:
+                    claim_support_known = False
+        state["citation_checks"] = checks
+        if all_valid and claim_support_known:
+            state["failure_reason"] = None
+        elif str(state.get("failure_reason") or "").startswith("semantic_checker_error"):
+            pass
+        else:
+            state["failure_reason"] = "invalid_or_missing_citation_support" if all_valid else "invalid_citation_id"
+        _trace(state, "citation_check", passed=all_valid and claim_support_known, id_valid=all_valid, semantic_support_known=claim_support_known)
+        return all_valid and claim_support_known
+
+    def run(self, question: str, meeting_id: Optional[str] = None) -> AgentState:
+        if not isinstance(question, str) or not question.strip():
+            raise ValueError("question must be nonempty")
+        state: AgentState = {
+            "question": question,
+            "meeting_id": meeting_id,
+            "top_k": self.initial_top_k,
+            "retry_count": 0,
+            "max_retries": self.max_retries,
+            "status": "running",
+            "failure_reason": None,
+            "trace": [],
+        }
+        while True:
+            self._retrieve(state)
+            self._check_evidence(state)
+            if state.get("evidence_sufficient"):
+                self._generate(state)
+                if self._check_citations(state):
+                    state["status"] = "answered"
+                    state.pop("_claims", None)
+                    return state
+            if state["retry_count"] >= self.max_retries:
+                state["status"] = "abstained"
+                state["answer"] = "资料不足，无法基于当前证据可靠回答。"
+                state["citations"] = []
+                state.pop("_claims", None)
+                _trace(state, "retry_or_abstain", action="abstain", retry_count=state["retry_count"])
+                return state
+            if not state.get("retryable", True):
+                state["status"] = "abstained"
+                state["answer"] = "资料不足，无法基于当前证据可靠回答。"
+                state["citations"] = []
+                state.pop("_claims", None)
+                _trace(state, "retry_or_abstain", action="abstain_non_retryable", retry_count=state["retry_count"])
+                return state
+            state["retry_count"] += 1
+            _trace(state, "retry_or_abstain", action="retry_expanded_top_k", retry_count=state["retry_count"])
+
+
+def build_langgraph(workflow: QAWorkflow):
+    """Compile the same nodes with LangGraph when the optional package exists.
+
+    The package is intentionally optional: production callers can use
+    ``QAWorkflow.run`` in installations that do not include LangGraph.
+    """
+    try:
+        from langgraph.graph import END, StateGraph
+    except ImportError as exc:
+        raise RuntimeError("LangGraph is not installed; use QAWorkflow.run or install the pinned optional dependency") from exc
+
+    graph = StateGraph(AgentState)
+
+    def retrieve(state):
+        workflow._retrieve(state)
+        return state
+
+    def evidence(state):
+        workflow._check_evidence(state)
+        return state
+
+    def generate(state):
+        workflow._generate(state)
+        return state
+
+    def citations(state):
+        state["_citation_passed"] = workflow._check_citations(state)
+        return state
+
+    def route_evidence(state):
+        return "generate" if state.get("evidence_sufficient") else "retry_or_abstain"
+
+    def route_citations(state):
+        return "done" if state.get("_citation_passed") else "retry_or_abstain"
+
+    def retry(state):
+        if not state.get("retryable", True) or state.get("retry_count", 0) >= workflow.max_retries:
+            state["status"] = "abstained"
+            state["answer"] = "资料不足，无法基于当前证据可靠回答。"
+            state["citations"] = []
+            _trace(state, "retry_or_abstain", action="abstain", retry_count=state.get("retry_count", 0))
+            return state
+        state["retry_count"] = state.get("retry_count", 0) + 1
+        _trace(state, "retry_or_abstain", action="retry_expanded_top_k", retry_count=state["retry_count"])
+        return state
+
+    def done(state):
+        state["status"] = "answered"
+        state.pop("_citation_passed", None)
+        return state
+
+    graph.add_node("retrieve", retrieve)
+    graph.add_node("evidence_check", evidence)
+    graph.add_node("generate", generate)
+    graph.add_node("citation_check", citations)
+    graph.add_node("retry_or_abstain", retry)
+    graph.add_node("done", done)
+    graph.set_entry_point("retrieve")
+    graph.add_edge("retrieve", "evidence_check")
+    graph.add_conditional_edges("evidence_check", route_evidence, {"generate": "generate", "retry_or_abstain": "retry_or_abstain"})
+    graph.add_edge("generate", "citation_check")
+    graph.add_conditional_edges("citation_check", route_citations, {"done": "done", "retry_or_abstain": "retry_or_abstain"})
+    # retry_count counts retries after the initial retrieval, so two retries
+    # permit three total retrieval attempts, matching QAWorkflow.run.
+    graph.add_conditional_edges("retry_or_abstain", lambda s: "stop" if s.get("status") == "abstained" else "again", {"stop": END, "again": "retrieve"})
+    graph.add_edge("done", END)
+    return graph.compile()
+
+
+__all__ = ["AgentState", "QAWorkflow", "MAX_RETRIES", "build_langgraph"]

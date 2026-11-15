@@ -1,0 +1,1278 @@
+{
+  "corpus_fingerprint": "ab5648cf56029bf65b8eb6f20d8525d6baecffa778cd9594005d14800b420424",
+  "embedding": "Xenova/bge-small-zh-v1.5/onnx/model_quantized.onnx-cls-v1",
+  "reranker": {
+    "backend": "onnxruntime",
+    "backend_version": "1.31.0",
+    "providers": [
+      "CPUExecutionProvider"
+    ],
+    "files_sha256": {
+      "onnx/model.onnx": "15b9a8c3da82eddf263df571281166e00e9308fe19d077084b642ebfcaf06d2b",
+      "tokenizer.json": "9eb652ac4e40cc093272bbbe0f55d521cf67570060227109b5cdc20945a4489e",
+      "config.json": "289adf7ada1eb6b4afa7589a48a032d45a076cf2e46dcdb3b4cabc33be14f708",
+      "download_receipt.json": "ba0aa77b91a46f9e32c43a2869c5e0a45f273cfffdd28bdd236208f4be130371"
+    },
+    "max_length": 512,
+    "truncation": "longest_first",
+    "batch_size": 4,
+    "intra_op_threads": 2,
+    "score": "raw_single_logit; higher_is_better; not_probability",
+    "network_access": false,
+    "fingerprint": "a05a3becde25df4c517f25068f42d7f9d97997ca0fa49089a1e9f3f107ce5fee"
+  },
+  "labels": {
+    "valid": true,
+    "errors": [],
+    "question_count": 10,
+    "status_counts": {
+      "reviewed": 10
+    },
+    "formal_ready": true,
+    "note": "Structural and scope validation only; semantic relevance and human review truthfulness require human verification."
+  },
+  "vector_backend": "milvus",
+  "metadata_backend": "mysql",
+  "methods": {
+    "vector": {
+      "rows": [
+        {
+          "id": "Q01",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+          ],
+          "ranked_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+          ],
+          "elapsed_ms": 25.805599987506866
+        },
+        {
+          "id": "Q02",
+          "category": "multi_chunk",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "ranked_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+          ],
+          "elapsed_ms": 27.284499985398725
+        },
+        {
+          "id": "Q03",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "ranked_ids": [
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "elapsed_ms": 29.416700010187924
+        },
+        {
+          "id": "Q04",
+          "category": "speaker_attribution",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "ranked_ids": [
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "elapsed_ms": 21.409899985883385
+        },
+        {
+          "id": "Q05",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "ranked_ids": [
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "elapsed_ms": 51.634499977808446
+        },
+        {
+          "id": "Q06",
+          "category": "cross_meeting",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d"
+          ],
+          "ranked_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "elapsed_ms": 36.856999999145046
+        },
+        {
+          "id": "Q07",
+          "category": "time_location",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 41.442800022196025
+        },
+        {
+          "id": "Q08",
+          "category": "speaker_attribution",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 46.125900000333786
+        },
+        {
+          "id": "Q09",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 25.589199998648837
+        },
+        {
+          "id": "Q10",
+          "category": "unanswerable",
+          "expected_behavior": "refuse",
+          "relevant_chunk_ids": [],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 67.10360001306981
+        }
+      ],
+      "metrics": {
+        "1": {
+          "k": 1,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.5555555555555556,
+          "recall_at_k": 0.3888888888888889,
+          "mrr_at_k": 0.5555555555555556,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.5,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.5,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 0.25,
+              "recall_at_k": 0.25,
+              "mrr_at_k": 0.25
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        },
+        "2": {
+          "k": 2,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.6666666666666666,
+          "recall_at_k": 0.6111111111111112,
+          "mrr_at_k": 0.6111111111111112,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 0.5,
+              "recall_at_k": 0.5,
+              "mrr_at_k": 0.375
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        },
+        "3": {
+          "k": 3,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.7222222222222222,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.5416666666666666
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.3333333333333333
+            }
+          }
+        },
+        "5": {
+          "k": 5,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.7222222222222222,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.5416666666666666
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.3333333333333333
+            }
+          }
+        }
+      }
+    },
+    "bm25": {
+      "rows": [
+        {
+          "id": "Q01",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+          ],
+          "ranked_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+          ],
+          "elapsed_ms": 15.74039997649379
+        },
+        {
+          "id": "Q02",
+          "category": "multi_chunk",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "ranked_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+          ],
+          "elapsed_ms": 14.814199996180832
+        },
+        {
+          "id": "Q03",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "ranked_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+          ],
+          "elapsed_ms": 3.5112999903503805
+        },
+        {
+          "id": "Q04",
+          "category": "speaker_attribution",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "ranked_ids": [
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+          ],
+          "elapsed_ms": 29.229999985545874
+        },
+        {
+          "id": "Q05",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "ranked_ids": [
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+          ],
+          "elapsed_ms": 1.8800999969244003
+        },
+        {
+          "id": "Q06",
+          "category": "cross_meeting",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d"
+          ],
+          "ranked_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+          ],
+          "elapsed_ms": 44.825099990703166
+        },
+        {
+          "id": "Q07",
+          "category": "time_location",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "ranked_ids": [],
+          "elapsed_ms": 4.1662000003270805
+        },
+        {
+          "id": "Q08",
+          "category": "speaker_attribution",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872"
+          ],
+          "elapsed_ms": 1.4585000171791762
+        },
+        {
+          "id": "Q09",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+          ],
+          "ranked_ids": [],
+          "elapsed_ms": 1.5495999832637608
+        },
+        {
+          "id": "Q10",
+          "category": "unanswerable",
+          "expected_behavior": "refuse",
+          "relevant_chunk_ids": [],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872"
+          ],
+          "elapsed_ms": 21.78819998516701
+        }
+      ],
+      "metrics": {
+        "1": {
+          "k": 1,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.7777777777777778,
+          "recall_at_k": 0.6111111111111112,
+          "mrr_at_k": 0.7777777777777778,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.5,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.5,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 0.75,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 0.75
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        },
+        "2": {
+          "k": 2,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.7777777777777778,
+          "recall_at_k": 0.7777777777777778,
+          "mrr_at_k": 0.7777777777777778,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 0.75,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 0.75
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        },
+        "3": {
+          "k": 3,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.7777777777777778,
+          "recall_at_k": 0.7777777777777778,
+          "mrr_at_k": 0.7777777777777778,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 0.75,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 0.75
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        },
+        "5": {
+          "k": 5,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.7777777777777778,
+          "recall_at_k": 0.7777777777777778,
+          "mrr_at_k": 0.7777777777777778,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 0.75,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 0.75
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        }
+      }
+    },
+    "hybrid": {
+      "rows": [
+        {
+          "id": "Q01",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+          ],
+          "ranked_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+          ],
+          "elapsed_ms": 75.67920000292361
+        },
+        {
+          "id": "Q02",
+          "category": "multi_chunk",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "ranked_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+          ],
+          "elapsed_ms": 52.172499999869615
+        },
+        {
+          "id": "Q03",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "ranked_ids": [
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+          ],
+          "elapsed_ms": 25.17229999648407
+        },
+        {
+          "id": "Q04",
+          "category": "speaker_attribution",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "ranked_ids": [
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+          ],
+          "elapsed_ms": 46.88690000330098
+        },
+        {
+          "id": "Q05",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "ranked_ids": [
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+          ],
+          "elapsed_ms": 30.452700011665
+        },
+        {
+          "id": "Q06",
+          "category": "cross_meeting",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d"
+          ],
+          "ranked_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "elapsed_ms": 34.157600020989776
+        },
+        {
+          "id": "Q07",
+          "category": "time_location",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 30.54050001082942
+        },
+        {
+          "id": "Q08",
+          "category": "speaker_attribution",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 22.981799993431196
+        },
+        {
+          "id": "Q09",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 50.43050000676885
+        },
+        {
+          "id": "Q10",
+          "category": "unanswerable",
+          "expected_behavior": "refuse",
+          "relevant_chunk_ids": [],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 27.426400018157437
+        }
+      ],
+      "metrics": {
+        "1": {
+          "k": 1,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.5555555555555556,
+          "recall_at_k": 0.3888888888888889,
+          "mrr_at_k": 0.5555555555555556,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.5,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.5,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 0.25,
+              "recall_at_k": 0.25,
+              "mrr_at_k": 0.25
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        },
+        "2": {
+          "k": 2,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.8888888888888888,
+          "recall_at_k": 0.8888888888888888,
+          "mrr_at_k": 0.7222222222222222,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.625
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        },
+        "3": {
+          "k": 3,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.7592592592592592,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.625
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.3333333333333333
+            }
+          }
+        },
+        "5": {
+          "k": 5,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.7592592592592592,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.625
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.3333333333333333
+            }
+          }
+        }
+      }
+    },
+    "rerank": {
+      "rows": [
+        {
+          "id": "Q01",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+          ],
+          "ranked_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+          ],
+          "elapsed_ms": 928.5146000038367
+        },
+        {
+          "id": "Q02",
+          "category": "multi_chunk",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "ranked_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+          ],
+          "elapsed_ms": 896.1774999916088
+        },
+        {
+          "id": "Q03",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "ranked_ids": [
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+          ],
+          "elapsed_ms": 771.9184999878053
+        },
+        {
+          "id": "Q04",
+          "category": "speaker_attribution",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "ranked_ids": [
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+          ],
+          "elapsed_ms": 941.7966000037268
+        },
+        {
+          "id": "Q05",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+          ],
+          "ranked_ids": [
+            "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d"
+          ],
+          "elapsed_ms": 858.8653999904636
+        },
+        {
+          "id": "Q06",
+          "category": "cross_meeting",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d"
+          ],
+          "ranked_ids": [
+            "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+            "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+            "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+            "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+          ],
+          "elapsed_ms": 2232.996999984607
+        },
+        {
+          "id": "Q07",
+          "category": "time_location",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 250.71580000803806
+        },
+        {
+          "id": "Q08",
+          "category": "speaker_attribution",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 225.52800000994466
+        },
+        {
+          "id": "Q09",
+          "category": "single_fact",
+          "expected_behavior": "answer",
+          "relevant_chunk_ids": [
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+          ],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ],
+          "elapsed_ms": 157.25759998895228
+        },
+        {
+          "id": "Q10",
+          "category": "unanswerable",
+          "expected_behavior": "refuse",
+          "relevant_chunk_ids": [],
+          "ranked_ids": [
+            "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+            "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+          ],
+          "elapsed_ms": 201.3650000153575
+        }
+      ],
+      "metrics": {
+        "1": {
+          "k": 1,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.7777777777777778,
+          "recall_at_k": 0.6111111111111112,
+          "mrr_at_k": 0.7777777777777778,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.5,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.5,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 0.75,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 0.75
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 0.75,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        },
+        "2": {
+          "k": 2,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 0.8888888888888888,
+          "recall_at_k": 0.8888888888888888,
+          "mrr_at_k": 0.8333333333333334,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.875
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 0.0,
+              "recall_at_k": 0.0,
+              "mrr_at_k": 0.0
+            }
+          }
+        },
+        "3": {
+          "k": 3,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.8703703703703703,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.875
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.3333333333333333
+            }
+          }
+        },
+        "5": {
+          "k": 5,
+          "answerable_count": 9,
+          "unanswerable_count": 1,
+          "metric_count": 9,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.8703703703703703,
+          "by_category": {
+            "cross_meeting": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "multi_chunk": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "single_fact": {
+              "answerable_count": 4,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.875
+            },
+            "speaker_attribution": {
+              "answerable_count": 2,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 1.0
+            },
+            "time_location": {
+              "answerable_count": 1,
+              "hit_at_k": 1.0,
+              "recall_at_k": 1.0,
+              "mrr_at_k": 0.3333333333333333
+            }
+          }
+        }
+      }
+    }
+  }
+}

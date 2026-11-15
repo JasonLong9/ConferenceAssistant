@@ -1,0 +1,289 @@
+{
+  "cases": [
+    {
+      "id": "Q04-variant",
+      "http_status": 404,
+      "response": {
+        "detail": "meeting not found"
+      }
+    },
+    {
+      "id": "Q07-variant",
+      "http_status": 200,
+      "response": {
+        "status": "answered",
+        "answer": "标记为 Speaker_1 的文本是“中央电视台的新闻联播”。 [72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65]\n该 chunk 的时间范围是 0.0 到 11.0 秒。 [72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65]",
+        "failure_reason": null,
+        "evidence_reason": "资料中 chunk_index=0 明确标记 speaker_id=Speaker_1，文本为“中央电视台的新闻联播”，chunk_time_seconds=0.0..11.0，足以回答。",
+        "citations": [
+          "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+        ],
+        "claims": [
+          {
+            "text": "标记为 Speaker_1 的文本是“中央电视台的新闻联播”。",
+            "citation_chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+            "id_valid": true,
+            "semantic_support": true
+          },
+          {
+            "text": "该 chunk 的时间范围是 0.0 到 11.0 秒。",
+            "citation_chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+            "id_valid": true,
+            "semantic_support": true
+          }
+        ],
+        "sources": [
+          {
+            "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+            "meeting_id": "real-arbitration-excerpt",
+            "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+            "source_type": "transcript",
+            "speaker_id": "Speaker_1",
+            "start_time": 0.0,
+            "end_time": 11.0,
+            "content": "中央电视台的新闻联播"
+          }
+        ],
+        "retrieved_chunk_ids": [
+          "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+        ],
+        "retry_count": 0,
+        "trace": [
+          {
+            "node": "retrieve",
+            "action": null,
+            "top_k": 3,
+            "sufficient": null
+          },
+          {
+            "node": "evidence_check",
+            "action": null,
+            "top_k": null,
+            "sufficient": true
+          },
+          {
+            "node": "generate",
+            "action": null,
+            "top_k": null,
+            "sufficient": null
+          },
+          {
+            "node": "citation_check",
+            "action": null,
+            "top_k": null,
+            "sufficient": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "Q10",
+      "http_status": 200,
+      "response": {
+        "status": "abstained",
+        "answer": "资料不足，无法基于当前证据可靠回答。",
+        "failure_reason": "invalid_or_missing_citation_support",
+        "evidence_reason": "三个 chunk 均属同一 source_version 且 chunk_index 相邻（0、1、2），可整体理解。chunk_index=1 仅出现称谓“段校长”，未给出完整姓名；chunk_index=0 与 2 也无姓名信息。因此可确认资料未提供段校长的完整姓名。",
+        "citations": [
+          "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872"
+        ],
+        "claims": [
+          {
+            "text": "资料中仅出现“段校长”这一称呼，未出现其完整姓名。",
+            "citation_chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "id_valid": true,
+            "semantic_support": false
+          }
+        ],
+        "sources": [
+          {
+            "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+            "meeting_id": "real-arbitration-excerpt",
+            "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+            "source_type": "transcript",
+            "speaker_id": "Speaker_0",
+            "start_time": 30.0,
+            "end_time": 57.94,
+            "content": "不知道刚才他开群里回了个信\n这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员"
+          }
+        ],
+        "retrieved_chunk_ids": [
+          "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+        ],
+        "retry_count": 0,
+        "trace": [
+          {
+            "node": "retrieve",
+            "action": null,
+            "top_k": 3,
+            "sufficient": null
+          },
+          {
+            "node": "evidence_check",
+            "action": null,
+            "top_k": null,
+            "sufficient": true
+          },
+          {
+            "node": "generate",
+            "action": null,
+            "top_k": null,
+            "sufficient": null
+          },
+          {
+            "node": "citation_check",
+            "action": null,
+            "top_k": null,
+            "sufficient": null
+          },
+          {
+            "node": "retry_or_abstain",
+            "action": "abstain",
+            "top_k": null,
+            "sufficient": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "Q04-variant-data",
+      "question": "在第二份纪要中，王忠英的发言主要涉及什么内容？",
+      "meeting_id": "meeting-154238",
+      "http_status": 200,
+      "response": {
+        "status": "answered",
+        "answer": "王忠英发言提到影天专注复锡产业，研发破壁纳米技术，推动科学补锡公益活动。 [1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d]\n王忠英发言提到缺锡可能导致40多种疾病，需科学补充。 [1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d]\n纪要梳理的关键节点中，王忠英发言主题为产业定位与技术介绍。 [360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2]",
+        "failure_reason": null,
+        "evidence_reason": "资料中明确包含王忠英的发言内容：影天专注复锡产业、研发破壁纳米技术、推动科学补锡公益活动，以及缺锡可能导致40多种疾病需科学补充；且行动项和话题梳理也印证其发言涉及产业定位与技术介绍。",
+        "citations": [
+          "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+        ],
+        "claims": [
+          {
+            "text": "王忠英发言提到影天专注复锡产业，研发破壁纳米技术，推动科学补锡公益活动。",
+            "citation_chunk_id": "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "id_valid": true,
+            "semantic_support": true
+          },
+          {
+            "text": "王忠英发言提到缺锡可能导致40多种疾病，需科学补充。",
+            "citation_chunk_id": "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "id_valid": true,
+            "semantic_support": true
+          },
+          {
+            "text": "纪要梳理的关键节点中，王忠英发言主题为产业定位与技术介绍。",
+            "citation_chunk_id": "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+            "id_valid": true,
+            "semantic_support": true
+          }
+        ],
+        "sources": [
+          {
+            "chunk_id": "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+            "meeting_id": "meeting-154238",
+            "meeting_name": "第二届西文化节集影天西高层论坛",
+            "source_type": "minutes",
+            "speaker_id": null,
+            "start_time": null,
+            "end_time": null,
+            "content": "# 会议纪要\n\n**会议纪要：第二届西文化节集影天西高层论坛**\n\n**会议基本信息**  \n- **主题**：全民科学补锡养生工程及破壁纳米有机烯技术研讨  \n- **时间**：未明确（根据内容推断为近期高层论坛）  \n- **地点**：未明确（可能为南京）  \n- **主要参会人员**：  \n  - 殷大奎（卫生部原副部长、中国健康教育协会会长）  \n  - 张凤楼（卫生部原副部长、中国保健协会荣誉理事长）  \n  - 高存厚（武锦医院原副院长、叶剑英/聂荣臻保健医生）  \n  - 胡世娘（解放军总医院高干科主任、邓小平保健医生）  \n  - 王忠英（影天副董事长、破壁纳米有机烯发明人）等  \n\n---\n\n**讨论要点与结论**  \n\n1. **锡元素的重要性与产业定位**  \n   - **王忠英**：影天专注复锡产业，研发破壁纳米技术，推动科学补锡公益活动。缺锡可能导致40多种疾病，需科学补充。  \n   - **嘉宾1**：中国22个省份缺锡，威胁健康中国战略。锡对免疫、抗癌及多系统（心血管、神经等）有重要作用。  \n\n2. **产品技术与认证**  \n   - **嘉宾2*"
+          },
+          {
+            "chunk_id": "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+            "meeting_id": "meeting-154238",
+            "meeting_name": "第二届西文化节集影天西高层论坛",
+            "source_type": "minutes",
+            "speaker_id": null,
+            "start_time": null,
+            "end_time": null,
+            "content": "*：影天产品获国家“小蓝帽”认证（严格审批），对生理活动（抗氧化、代谢调控、组织修复）有显著作用。  \n   - **嘉宾3**：破壁技术或可成为健康领域里程碑，对心脑血管疾病和癌症防治有实验支持。  \n\n3. **行业规范与法律自信**  \n   - **嘉宾4**：保健食品（“小蓝帽”）受国家法律规范，安全有效，需增强行业自信。国内外命名差异（功能食品/膳食补充剂）但标准一致。  \n\n4. **战略意义**  \n   - **总结发言**：健康是民族昌盛基石，需完善健康政策，推动全民健康服务，助力中华民族伟大复兴。  \n\n---\n\n**行动项**  \n- 推广科学补锡公益活动，加强公众教育。  \n- 深化破壁纳米技术研究，争取国际认可（如世界卫生组织里程碑）。  \n- 强化保健食品法律宣传，提升行业信心。  \n\n---\n\n**重要时间点与话题**  \n（注：原文未提供具体时间戳，以下按发言顺序梳理关键节点）  \n1. **开场**：领导嘉宾介绍及论坛开幕。  \n2. **王忠英发言**（产业定位与技术介绍）。  \n3. **嘉宾1-4**：依次补充锡的作用、产品价值、技术突破及行业"
+          }
+        ],
+        "retrieved_chunk_ids": [
+          "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+          "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+        ],
+        "retry_count": 0,
+        "trace": [
+          {
+            "node": "retrieve",
+            "action": null,
+            "top_k": 3,
+            "sufficient": null
+          },
+          {
+            "node": "evidence_check",
+            "action": null,
+            "top_k": null,
+            "sufficient": true
+          },
+          {
+            "node": "generate",
+            "action": null,
+            "top_k": null,
+            "sufficient": null
+          },
+          {
+            "node": "citation_check",
+            "action": null,
+            "top_k": null,
+            "sufficient": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "Q04-variant-data-retry-record",
+      "http_status": 200,
+      "response": {
+        "status": "error",
+        "answer": "资料不足，无法基于当前证据可靠回答。",
+        "failure_reason": "generation_error",
+        "evidence_reason": "资料中第二份纪要（同一 source_version 的 chunk_index=0、1、2）明确记载王忠英发言涉及影天专注复锡产业、研发破壁纳米技术、推动科学补锡公益活动，以及缺锡可能导致40多种疾病需科学补充等内容。",
+        "citations": [],
+        "claims": [],
+        "sources": [],
+        "retrieved_chunk_ids": [
+          "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+          "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+        ],
+        "retry_count": 0,
+        "trace": [
+          {
+            "node": "retrieve",
+            "action": null,
+            "top_k": 3,
+            "sufficient": null
+          },
+          {
+            "node": "evidence_check",
+            "action": null,
+            "top_k": null,
+            "sufficient": true
+          },
+          {
+            "node": "generate",
+            "action": null,
+            "top_k": null,
+            "sufficient": null
+          },
+          {
+            "node": "retry_or_abstain",
+            "action": "abstain",
+            "top_k": null,
+            "sufficient": null
+          }
+        ]
+      },
+      "note": "second client attempt used only to recover the first response that was not persisted; same API/config"
+    }
+  ]
+}

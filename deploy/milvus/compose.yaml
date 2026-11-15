@@ -1,0 +1,21 @@
+services:
+  milvus:
+    image: milvusdb/milvus:v2.6.4
+    command: ["milvus", "run", "standalone"]
+    environment:
+      ETCD_USE_EMBED: "true"
+      ETCD_DATA_DIR: /var/lib/milvus/etcd
+      ETCD_CONFIG_PATH: /milvus/configs/embedEtcd.yaml
+      COMMON_STORAGETYPE: local
+      DEPLOY_MODE: STANDALONE
+    volumes:
+      - ./embedEtcd.yaml:/milvus/configs/embedEtcd.yaml:ro
+      - ${CONFERENCE_MILVUS_DATA_DIR:?Set CONFERENCE_MILVUS_DATA_DIR to an absolute data directory}:/var/lib/milvus
+    ports:
+      - "127.0.0.1:${CONFERENCE_MILVUS_PORT:-19530}:19530"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "http://localhost:9091/healthz"]
+      interval: 5s
+      timeout: 5s
+      start_period: 45s
+      retries: 12

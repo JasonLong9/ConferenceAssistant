@@ -1,0 +1,7 @@
+# Reuses the existing RAG ONNX/tokenizers/numpy environment. No torch required.
+-r requirements-rag.txt
+onnxruntime
+tokenizers
+numpy
+huggingface-hub
+jsonschema

@@ -1,0 +1,43 @@
+{
+  "embedding": "Xenova/bge-small-zh-v1.5/onnx/model_quantized.onnx-cls-v1",
+  "source": "existing output minutes",
+  "limitations": [
+    "minutes contain possible transcription/summary errors",
+    "no original timed speech text in current example JSON",
+    "no retrieval quality evaluation or semantic citation review"
+  ],
+  "chunks_per_meeting": {
+    "meeting-134939": 3,
+    "meeting-154238": 3
+  },
+  "question": "结论与行动项中，科学补硒推广、法规完善、健康政策落实分别要求做什么？",
+  "response": {
+    "answer": "根据给定资料，结论与行动项中的三项要求如下：\n\n1. **科学补硒推广**：要求加强硒缺乏地区科普教育，推动科学补硒产品（如“小蓝猫”）应用。[S1]\n2. **法规完善**：要求持续优化保健食品法规，确保安全性与国际接轨。[S1]\n3. **健康政策落实**：要求呼吁多方协作完善国民健康政策，支持“健康中国”目标实现。[S1]",
+    "sources": [
+      {
+        "citation": "S1",
+        "chunk_id": "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "meeting_id": "meeting-134939",
+        "meeting_name": "硒元素与健康中国研讨会",
+        "content": "对保健食品（国外称“功能食品”）监管严格，法规完善。  \n   - 专家评审机制保障安全性，目前未发现危害案例。  \n   - 中国法规为全球同类产品提供参考。  \n\n3. **健康中国战略意义**  \n   - 健康是民族昌盛和国家富强的核心指标。  \n   - 需构建全方位、全周期的健康服务体系。  \n   - 卫生健康事业发展是中华民族伟大复兴的基础。  \n\n---\n\n### **结论与行动项**  \n1. **科学补硒推广**：加强硒缺乏地区科普教育，推动科学补硒产品（如“小蓝猫”）应用。  \n2. **法规完善**：持续优化保健食品法规，确保安全性与国际接轨。  \n3. **健康政策落实**：呼吁多方协作完善国民健康政策，支持“健康中国”目标实现。  \n\n---\n\n### **重要时间点与议题对应**  \n（注：原文本未提供具体时间戳，以下为逻辑顺序整理）  \n1. **开场**：嘉宾介绍及会议背景说明。  \n2. **核心议题1**：硒元素的健康作用及产品开发（南京鹰田公司案例）。  \n3. **核心议题2**：保健食品法律法规与安全性讨论。  \n4. **总结**：健康中",
+        "source_type": "minutes",
+        "chunk_index": 1,
+        "source_version": "f27c39e4de5edb7f5ed93fa3c8712c84a09f3b0013cad65bfe599b3ff57da1ae",
+        "speaker_id": null,
+        "start_time": null,
+        "end_time": null,
+        "score": 0.2861577272415161,
+        "score_type": "cosine_distance",
+        "retrieval_method": "vector"
+      }
+    ],
+    "mode": "llm"
+  },
+  "live_llm_called": true,
+  "global_meeting_ids": [
+    "meeting-134939",
+    "meeting-154238"
+  ],
+  "duplicate_ingest_check": "passed",
+  "meeting_filter_check": "passed"
+}

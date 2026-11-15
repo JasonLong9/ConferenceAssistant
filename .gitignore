@@ -121,6 +121,7 @@ dmypy.json
 # Project specific
 # Audio files
 *.wav
+!/tests/rag/fixtures/synthetic-release-two-speakers.wav
 *.mp3
 *.m4a
 *.flac
@@ -161,3 +162,19 @@ Thumbs.db
 backup_*/
 *.bak
 *.backup
+
+# Independent RAG environment and local index
+.venv-rag/
+.rag-data/
+.rag-demo/
+.audio-compat/
+.rag-real/
+.rag-reranker-model/
+
+# Local dependencies and service state
+node_modules/
+.tmp/
+.env.*
+!.env.example
+.rag-milvus*/
+.rag-milvus*.db*

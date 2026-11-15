@@ -13,8 +13,9 @@ from meeting_chat import meeting_chat_manager
 def direct_qa_test():
     """直接测试问答功能"""
     
-    # 设置环境变量
-    os.environ["DEEPSEEK_API_KEY"] = "REDACTED_CREDENTIAL"
+    # 从运行环境读取 API Key
+    if not os.getenv("DEEPSEEK_API_KEY"):
+        raise RuntimeError("Set DEEPSEEK_API_KEY before running this script.")
     
     print("直接测试问答功能（绕过API状态检查）...")
     

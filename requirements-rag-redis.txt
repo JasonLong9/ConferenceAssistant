@@ -1,0 +1,2 @@
+# Install alongside requirements-rag-agent.txt to enable the optional search cache.
+redis>=5.2,<9

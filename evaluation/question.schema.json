@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Frozen meeting corpus human question annotation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "corpus_fingerprint", "split", "category", "question", "meeting_id", "expected_behavior", "relevant_chunk_ids", "annotation_status", "reviewed_chunk_ids", "reviewer", "review_notes", "uncertainty", "uncertainty_notes", "evidence_missing_notes", "similar_content_notes", "limitations_acknowledged"],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$"},
+    "corpus_fingerprint": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "split": {"enum": ["unassigned", "dev", "holdout"]},
+    "category": {"enum": ["single_fact", "exact_keyword", "semantic_paraphrase", "speaker_attribution", "multi_chunk", "cross_meeting", "unanswerable", "source_conflict", "time_location", "meeting_filter"]},
+    "question": {"type": "string", "pattern": "\\S"},
+    "meeting_id": {"type": ["string", "null"], "minLength": 1},
+    "expected_behavior": {"enum": ["undetermined", "answer", "refuse"]},
+    "relevant_chunk_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "annotation_status": {"enum": ["draft", "needs_review", "reviewed"]},
+    "reviewed_chunk_ids": {"type": "array", "uniqueItems": true, "items": {"type": "string", "minLength": 1}},
+    "reviewer": {"type": "string"},
+    "review_notes": {"type": "string"},
+    "uncertainty": {"enum": ["unreviewed", "ambiguous", "missing_evidence", "similar_meetings", "none"]},
+    "uncertainty_notes": {"type": "string"},
+    "evidence_missing_notes": {"type": "string"},
+    "similar_content_notes": {"type": "string"},
+    "limitations_acknowledged": {"type": "boolean"}
+  }
+}

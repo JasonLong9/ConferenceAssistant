@@ -1,0 +1,7 @@
+body { margin: 0; background: #f4f7fb; font-family: Inter, "Microsoft YaHei", sans-serif; }
+main { display: grid; gap: 16px; max-width: 760px; margin: 42px auto; padding: 0 18px; }
+main h1.ant-typography { margin: 0; }
+.credentials { display: flex; gap: 8px; }
+.wide { width: 100%; }
+.answer, details p { white-space: pre-wrap; overflow-wrap: anywhere; }
+details summary { cursor: pointer; }

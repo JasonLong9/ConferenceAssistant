@@ -1,0 +1,19 @@
+{
+  "id": "REPLACE_WITH_UNIQUE_ID",
+  "corpus_fingerprint": "ab5648cf56029bf65b8eb6f20d8525d6baecffa778cd9594005d14800b420424",
+  "split": "unassigned",
+  "category": "single_fact",
+  "question": "请人工填写问题；此模板不是正式题目",
+  "meeting_id": null,
+  "expected_behavior": "undetermined",
+  "relevant_chunk_ids": [],
+  "annotation_status": "draft",
+  "reviewed_chunk_ids": [],
+  "reviewer": "",
+  "review_notes": "",
+  "uncertainty": "unreviewed",
+  "uncertainty_notes": "尚未人工核验，请先通读问题范围内的全部 chunk",
+  "evidence_missing_notes": "",
+  "similar_content_notes": "两份纪要内容相近，独立会议来源未核实，需要分别比对",
+  "limitations_acknowledged": false
+}

@@ -1,0 +1,10 @@
+-r requirements-rag-agent.txt
+-r requirements-rag-reranker.txt
+fastapi
+uvicorn
+httpx
+pymilvus==3.0.2
+milvus-lite==3.2.2
+PyMySQL[rsa]==1.1.2
+PyJWT==2.15.1
+argon2-cffi==25.1.0

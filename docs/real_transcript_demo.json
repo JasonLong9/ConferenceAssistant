@@ -1,0 +1,423 @@
+{
+  "input": "output/rag_real/raw_transcript.json",
+  "audio_sha256": "6069429581005a329ca38942a1fdc33876ce38d4c172629f0766ec7d7243ea6f",
+  "clip_sha256": "c93b89702c5066433307590c8f332cd888ec87ec3c79b62944db7773f5fc7e1b",
+  "clip_start_seconds": 0,
+  "clip_duration_seconds": 60.0,
+  "original_segments": [
+    {
+      "segment_id": "asr-0000",
+      "speaker_id": "Speaker_1",
+      "start_time": 0.0,
+      "end_time": 11.0,
+      "text": "中央电视台的新闻联播",
+      "confidence": null,
+      "asr_avg_logprob": -0.7069757021963596,
+      "asr_no_speech_prob": 0.6888278722763062,
+      "speaker_overlap_seconds": 1.5280000000000005,
+      "speaker_assignment": "maximum real overlap"
+    },
+    {
+      "segment_id": "asr-0001",
+      "speaker_id": "Speaker_0",
+      "start_time": 30.0,
+      "end_time": 36.68,
+      "text": "不知道刚才他开群里回了个信",
+      "confidence": null,
+      "asr_avg_logprob": -0.297798607618578,
+      "asr_no_speech_prob": 0.5543068647384644,
+      "speaker_overlap_seconds": 1.9600000000000009,
+      "speaker_assignment": "maximum real overlap"
+    },
+    {
+      "segment_id": "asr-0002",
+      "speaker_id": "Speaker_0",
+      "start_time": 36.68,
+      "end_time": 47.08,
+      "text": "这个是我们段校长",
+      "confidence": null,
+      "asr_avg_logprob": -0.297798607618578,
+      "asr_no_speech_prob": 0.5543068647384644,
+      "speaker_overlap_seconds": 1.2639999999999958,
+      "speaker_assignment": "maximum real overlap"
+    },
+    {
+      "segment_id": "asr-0003",
+      "speaker_id": "Speaker_0",
+      "start_time": 47.08,
+      "end_time": 50.58,
+      "text": "他是业务比较精通的",
+      "confidence": null,
+      "asr_avg_logprob": -0.297798607618578,
+      "asr_no_speech_prob": 0.5543068647384644,
+      "speaker_overlap_seconds": 1.6799999999999997,
+      "speaker_assignment": "maximum real overlap"
+    },
+    {
+      "segment_id": "asr-0004",
+      "speaker_id": "Speaker_0",
+      "start_time": 50.58,
+      "end_time": 54.120000000000005,
+      "text": "我这来的晚属于门外汉",
+      "confidence": null,
+      "asr_avg_logprob": -0.297798607618578,
+      "asr_no_speech_prob": 0.5543068647384644,
+      "speaker_overlap_seconds": 2.700000000000003,
+      "speaker_assignment": "maximum real overlap"
+    },
+    {
+      "segment_id": "asr-0005",
+      "speaker_id": "Speaker_0",
+      "start_time": 54.120000000000005,
+      "end_time": 57.94,
+      "text": "他们都是我们书记员",
+      "confidence": null,
+      "asr_avg_logprob": -0.297798607618578,
+      "asr_no_speech_prob": 0.5543068647384644,
+      "speaker_overlap_seconds": 1.6239999999999952,
+      "speaker_assignment": "maximum real overlap"
+    },
+    {
+      "segment_id": "asr-0006",
+      "speaker_id": "Unknown",
+      "start_time": 57.94,
+      "end_time": 59.94,
+      "text": "好",
+      "confidence": null,
+      "asr_avg_logprob": -0.7871825695037842,
+      "asr_no_speech_prob": 0.8748975396156311,
+      "speaker_overlap_seconds": 0,
+      "speaker_assignment": "unmatched; legacy default rejected"
+    }
+  ],
+  "chunks": [
+    {
+      "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+      "meeting_id": "real-arbitration-excerpt",
+      "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+      "content": "中央电视台的新闻联播",
+      "source_type": "transcript",
+      "chunk_index": 0,
+      "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+      "speaker_id": "Speaker_1",
+      "start_time": 0.0,
+      "end_time": 11.0
+    },
+    {
+      "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+      "meeting_id": "real-arbitration-excerpt",
+      "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+      "content": "不知道刚才他开群里回了个信\n这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员",
+      "source_type": "transcript",
+      "chunk_index": 1,
+      "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+      "speaker_id": "Speaker_0",
+      "start_time": 30.0,
+      "end_time": 57.94
+    },
+    {
+      "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+      "meeting_id": "real-arbitration-excerpt",
+      "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+      "content": "好",
+      "source_type": "transcript",
+      "chunk_index": 2,
+      "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+      "speaker_id": "Unknown",
+      "start_time": 57.94,
+      "end_time": 59.94
+    }
+  ],
+  "chunk_to_segment_ids": {
+    "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65": [
+      "asr-0000"
+    ],
+    "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872": [
+      "asr-0001",
+      "asr-0002",
+      "asr-0003",
+      "asr-0004",
+      "asr-0005"
+    ],
+    "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a": [
+      "asr-0006"
+    ]
+  },
+  "question": "根据这段转录，段校长被如何介绍？",
+  "retrieved_docs": [
+    {
+      "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+      "meeting_id": "real-arbitration-excerpt",
+      "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+      "content": "不知道刚才他开群里回了个信\n这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员",
+      "source_type": "transcript",
+      "chunk_index": 1,
+      "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+      "speaker_id": "Speaker_0",
+      "start_time": 30.0,
+      "end_time": 57.94,
+      "score": 0.34680938720703125,
+      "score_type": "cosine_distance",
+      "retrieval_method": "vector",
+      "original_segment_ids": [
+        "asr-0001",
+        "asr-0002",
+        "asr-0003",
+        "asr-0004",
+        "asr-0005"
+      ]
+    },
+    {
+      "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+      "meeting_id": "real-arbitration-excerpt",
+      "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+      "content": "好",
+      "source_type": "transcript",
+      "chunk_index": 2,
+      "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+      "speaker_id": "Unknown",
+      "start_time": 57.94,
+      "end_time": 59.94,
+      "score": 0.6562421321868896,
+      "score_type": "cosine_distance",
+      "retrieval_method": "vector",
+      "original_segment_ids": [
+        "asr-0006"
+      ]
+    },
+    {
+      "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+      "meeting_id": "real-arbitration-excerpt",
+      "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+      "content": "中央电视台的新闻联播",
+      "source_type": "transcript",
+      "chunk_index": 0,
+      "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+      "speaker_id": "Speaker_1",
+      "start_time": 0.0,
+      "end_time": 11.0,
+      "score": 0.6605285406112671,
+      "score_type": "cosine_distance",
+      "retrieval_method": "vector",
+      "original_segment_ids": [
+        "asr-0000"
+      ]
+    }
+  ],
+  "response": {
+    "answer": "根据资料，段校长被介绍为“业务比较精通的”[S1]。资料还提到“他们都是我们书记员”[S1]，但未说明这与段校长的介绍有何具体关系。",
+    "sources": [
+      {
+        "citation": "S1",
+        "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "meeting_id": "real-arbitration-excerpt",
+        "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+        "content": "不知道刚才他开群里回了个信\n这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员",
+        "source_type": "transcript",
+        "chunk_index": 1,
+        "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+        "speaker_id": "Speaker_0",
+        "start_time": 30.0,
+        "end_time": 57.94,
+        "score": 0.34680938720703125,
+        "score_type": "cosine_distance",
+        "retrieval_method": "vector",
+        "original_segment_ids": [
+          "asr-0001",
+          "asr-0002",
+          "asr-0003",
+          "asr-0004",
+          "asr-0005"
+        ]
+      }
+    ],
+    "mode": "llm"
+  },
+  "verification": {
+    "segment_coverage": "passed",
+    "content_and_time_and_speaker": "passed",
+    "sqlite_and_vector_metadata": "passed",
+    "idempotency": "passed"
+  },
+  "legacy_smoke": {
+    "python": "C:\\Users\\James\\AppData\\Local\\Programs\\Python\\Python39\\python.exe",
+    "version": "3.9.12",
+    "imports": "passed",
+    "entrypoints": [
+      "LocalWhisper.transcribe_with_timestamps",
+      "PrecisionSpeakerIdentifier.identify_speakers",
+      "MeetingProcessor._format_precision_segments"
+    ],
+    "elapsed_seconds": 179.35841846466064,
+    "device": "cpu",
+    "schema_and_alignment": "passed",
+    "synthetic_fallback": "not detected",
+    "speaker_limitation": "unmatched ASR segments labeled Unknown instead of legacy default Speaker_0",
+    "confidence_note": "legacy speaker and timestamp wrapper provide no confidence; raw ASR avg_logprob/no_speech_prob retained, not a calibrated confidence",
+    "excluded": [
+      "full recording",
+      "cleaning/minutes API",
+      "HTTP/upload",
+      "speaker accuracy against human labels"
+    ],
+    "environment_adaptations": [
+      "project-local setuptools==80.9.0 and pandas==2.2.3 via sys.path",
+      "preloaded CPU int8 singleton",
+      "PyAV WAV excerpt decoding",
+      "legacy import stdout suppressed"
+    ],
+    "original_environment_direct_import": "failed: missing pkg_resources, then pandas/NumPy ABI incompatibility"
+  },
+  "limitations": [
+    "only opening excerpt of real meeting, not full recording",
+    "speaker IDs are automatic acoustic clusters, not verified identities",
+    "ASR text is machine output, not manually corrected",
+    "semantic claim review must be recorded separately"
+  ],
+  "raw_asr": [
+    {
+      "start": 0.0,
+      "end": 11.0,
+      "text": "中央电视台的新闻联播",
+      "avg_logprob": -0.7069757021963596,
+      "no_speech_prob": 0.6888278722763062
+    },
+    {
+      "start": 30.0,
+      "end": 36.68,
+      "text": "不知道刚才他开群里回了个信",
+      "avg_logprob": -0.297798607618578,
+      "no_speech_prob": 0.5543068647384644
+    },
+    {
+      "start": 36.68,
+      "end": 47.08,
+      "text": "这个是我们段校长",
+      "avg_logprob": -0.297798607618578,
+      "no_speech_prob": 0.5543068647384644
+    },
+    {
+      "start": 47.08,
+      "end": 50.58,
+      "text": "他是业务比较精通的",
+      "avg_logprob": -0.297798607618578,
+      "no_speech_prob": 0.5543068647384644
+    },
+    {
+      "start": 50.58,
+      "end": 54.120000000000005,
+      "text": "我这来的晚属于门外汉",
+      "avg_logprob": -0.297798607618578,
+      "no_speech_prob": 0.5543068647384644
+    },
+    {
+      "start": 54.120000000000005,
+      "end": 57.94,
+      "text": "他们都是我们书记员",
+      "avg_logprob": -0.297798607618578,
+      "no_speech_prob": 0.5543068647384644
+    },
+    {
+      "start": 57.94,
+      "end": 59.94,
+      "text": "好",
+      "avg_logprob": -0.7871825695037842,
+      "no_speech_prob": 0.8748975396156311
+    }
+  ],
+  "diarization": [
+    {
+      "start_time": 5.008,
+      "end_time": 5.92,
+      "speaker_id": "Speaker_1",
+      "text": ""
+    },
+    {
+      "start_time": 7.264,
+      "end_time": 8.416,
+      "speaker_id": "Speaker_1",
+      "text": ""
+    },
+    {
+      "start_time": 9.472,
+      "end_time": 12.064,
+      "speaker_id": "Speaker_1",
+      "text": ""
+    },
+    {
+      "start_time": 12.496,
+      "end_time": 13.584,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 16.72,
+      "end_time": 17.76,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 20.128,
+      "end_time": 21.488,
+      "speaker_id": "Speaker_1",
+      "text": ""
+    },
+    {
+      "start_time": 26.016,
+      "end_time": 28.944,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 34.72,
+      "end_time": 36.832,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 39.392,
+      "end_time": 40.32,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 41.648,
+      "end_time": 42.448,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 43.904,
+      "end_time": 45.168,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 45.808,
+      "end_time": 46.864,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 47.376,
+      "end_time": 49.056,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 49.68,
+      "end_time": 53.28,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    },
+    {
+      "start_time": 53.68,
+      "end_time": 55.744,
+      "speaker_id": "Speaker_0",
+      "text": ""
+    }
+  ],
+  "unmatched_segment_ids": [
+    "asr-0006"
+  ]
+}

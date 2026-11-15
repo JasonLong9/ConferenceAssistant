@@ -1,0 +1,1105 @@
+{
+  "corpus_fingerprint": "ab5648cf56029bf65b8eb6f20d8525d6baecffa778cd9594005d14800b420424",
+  "vector_index_fingerprint": "9db7ba4b496a364cd593d365fbea356d25b67282d7be3badad22a8703ea95852",
+  "bm25_index_fingerprint": "521bcde8ba205cc7d39d25f116e62a72d666445b8d2ba4fb59af0e0ebf4cdf00",
+  "questions_sha256": "8d51228ecb314f2e8e847ca26d90dfcb6a57083fbef09ac1dc1f8a61755bdda7",
+  "question_count": 10,
+  "rrf": {
+    "rrf_k": 60,
+    "candidate_depth": 5,
+    "ranking": [
+      "rrf_score_descending",
+      "chunk_id_ascending"
+    ],
+    "source": "rank_only"
+  },
+  "retrieval": {
+    "filters": "meeting_id exact match; null means global",
+    "final_k": [
+      1,
+      2,
+      3,
+      5
+    ]
+  },
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "single_fact",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-134939",
+      "relevant_chunk_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+      ],
+      "vector_ranked_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+      ],
+      "bm25_ranked_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+          "meeting_id": "meeting-134939",
+          "content": "# 会议纪要\n\n**会议纪要**\n\n**会议主题**：硒元素与健康中国研讨会  \n**会议时间**：未明确（根据内容推断为近期）  \n**会议地点**：未明确（可能为线上或线下结合形式）  \n**主要参会人员**：  \n- 中国健康教育协会会长  \n- 中国卫生协会会长  \n- 卫生部原副部长  \n- 中国保健协会荣誉会长  \n- 中国卫生监督协会会长张富楼  \n- 医院原副院长、保健医生高存后  \n- 中国人民解放军总医院高干科主任、邓小平专职保健医生胡事娘  \n- 中国保障协会理事王中  \n- 《英天》副董事长、有机硒发明人王序心  \n\n---\n\n### **讨论要点**  \n1. **硒元素的科学价值与健康作用**  \n   - 硒是人体必需微量元素，缺乏会导致40多种疾病。  \n   - 中国22个省份缺硒，威胁“健康中国”目标。  \n   - 硒的功能：增强免疫力、抗氧化、抗衰老，对心血管、消化及呼吸系统有重要作用。  \n   - 南京鹰田公司开发的“小蓝猫”硒产品（破壁纳米技术）获国家批准，具有生理活性支持作用。  \n\n2. **保健食品法规与安全性**  \n   - 中国",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 1,
+          "vector_distance": 0.24004524946212769,
+          "bm25_rank": 1,
+          "bm25_score": 7.342246394503568,
+          "rrf_score": 0.03278688524590164,
+          "rank": 1
+        },
+        {
+          "chunk_id": "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+          "meeting_id": "meeting-134939",
+          "content": "对保健食品（国外称“功能食品”）监管严格，法规完善。  \n   - 专家评审机制保障安全性，目前未发现危害案例。  \n   - 中国法规为全球同类产品提供参考。  \n\n3. **健康中国战略意义**  \n   - 健康是民族昌盛和国家富强的核心指标。  \n   - 需构建全方位、全周期的健康服务体系。  \n   - 卫生健康事业发展是中华民族伟大复兴的基础。  \n\n---\n\n### **结论与行动项**  \n1. **科学补硒推广**：加强硒缺乏地区科普教育，推动科学补硒产品（如“小蓝猫”）应用。  \n2. **法规完善**：持续优化保健食品法规，确保安全性与国际接轨。  \n3. **健康政策落实**：呼吁多方协作完善国民健康政策，支持“健康中国”目标实现。  \n\n---\n\n### **重要时间点与议题对应**  \n（注：原文本未提供具体时间戳，以下为逻辑顺序整理）  \n1. **开场**：嘉宾介绍及会议背景说明。  \n2. **核心议题1**：硒元素的健康作用及产品开发（南京鹰田公司案例）。  \n3. **核心议题2**：保健食品法律法规与安全性讨论。  \n4. **总结**：健康中",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 2,
+          "vector_distance": 0.33941376209259033,
+          "bm25_rank": 2,
+          "bm25_score": 5.982976172972083,
+          "rrf_score": 0.03225806451612903,
+          "rank": 2
+        },
+        {
+          "chunk_id": "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+          "meeting_id": "meeting-134939",
+          "content": "国战略的宏观意义与行动呼吁。  \n\n---  \n**纪要整理人**：根据录音文本整理（具体人员未标注）",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 3,
+          "vector_distance": 0.5944743156433105,
+          "bm25_rank": 3,
+          "bm25_score": 1.2335183021005856,
+          "rrf_score": 0.031746031746031744,
+          "rank": 3
+        }
+      ],
+      "ranked_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q02",
+      "category": "multi_chunk",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-134939",
+      "relevant_chunk_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+      ],
+      "vector_ranked_ids": [
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+      ],
+      "bm25_ranked_ids": [
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+          "meeting_id": "meeting-134939",
+          "content": "对保健食品（国外称“功能食品”）监管严格，法规完善。  \n   - 专家评审机制保障安全性，目前未发现危害案例。  \n   - 中国法规为全球同类产品提供参考。  \n\n3. **健康中国战略意义**  \n   - 健康是民族昌盛和国家富强的核心指标。  \n   - 需构建全方位、全周期的健康服务体系。  \n   - 卫生健康事业发展是中华民族伟大复兴的基础。  \n\n---\n\n### **结论与行动项**  \n1. **科学补硒推广**：加强硒缺乏地区科普教育，推动科学补硒产品（如“小蓝猫”）应用。  \n2. **法规完善**：持续优化保健食品法规，确保安全性与国际接轨。  \n3. **健康政策落实**：呼吁多方协作完善国民健康政策，支持“健康中国”目标实现。  \n\n---\n\n### **重要时间点与议题对应**  \n（注：原文本未提供具体时间戳，以下为逻辑顺序整理）  \n1. **开场**：嘉宾介绍及会议背景说明。  \n2. **核心议题1**：硒元素的健康作用及产品开发（南京鹰田公司案例）。  \n3. **核心议题2**：保健食品法律法规与安全性讨论。  \n4. **总结**：健康中",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 1,
+          "vector_distance": 0.41356009244918823,
+          "bm25_rank": 1,
+          "bm25_score": 12.001067086417477,
+          "rrf_score": 0.03278688524590164,
+          "rank": 1
+        },
+        {
+          "chunk_id": "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+          "meeting_id": "meeting-134939",
+          "content": "# 会议纪要\n\n**会议纪要**\n\n**会议主题**：硒元素与健康中国研讨会  \n**会议时间**：未明确（根据内容推断为近期）  \n**会议地点**：未明确（可能为线上或线下结合形式）  \n**主要参会人员**：  \n- 中国健康教育协会会长  \n- 中国卫生协会会长  \n- 卫生部原副部长  \n- 中国保健协会荣誉会长  \n- 中国卫生监督协会会长张富楼  \n- 医院原副院长、保健医生高存后  \n- 中国人民解放军总医院高干科主任、邓小平专职保健医生胡事娘  \n- 中国保障协会理事王中  \n- 《英天》副董事长、有机硒发明人王序心  \n\n---\n\n### **讨论要点**  \n1. **硒元素的科学价值与健康作用**  \n   - 硒是人体必需微量元素，缺乏会导致40多种疾病。  \n   - 中国22个省份缺硒，威胁“健康中国”目标。  \n   - 硒的功能：增强免疫力、抗氧化、抗衰老，对心血管、消化及呼吸系统有重要作用。  \n   - 南京鹰田公司开发的“小蓝猫”硒产品（破壁纳米技术）获国家批准，具有生理活性支持作用。  \n\n2. **保健食品法规与安全性**  \n   - 中国",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 2,
+          "vector_distance": 0.49459731578826904,
+          "bm25_rank": 2,
+          "bm25_score": 8.464130211910073,
+          "rrf_score": 0.03225806451612903,
+          "rank": 2
+        },
+        {
+          "chunk_id": "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+          "meeting_id": "meeting-134939",
+          "content": "国战略的宏观意义与行动呼吁。  \n\n---  \n**纪要整理人**：根据录音文本整理（具体人员未标注）",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 3,
+          "vector_distance": 0.5524950623512268,
+          "bm25_rank": 3,
+          "bm25_score": 1.2335183021005856,
+          "rrf_score": 0.031746031746031744,
+          "rank": 3
+        }
+      ],
+      "ranked_ids": [
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 0.5,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q03",
+      "category": "single_fact",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-134939",
+      "relevant_chunk_ids": [
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+      ],
+      "vector_ranked_ids": [
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+      ],
+      "bm25_ranked_ids": [
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+          "meeting_id": "meeting-134939",
+          "content": "国战略的宏观意义与行动呼吁。  \n\n---  \n**纪要整理人**：根据录音文本整理（具体人员未标注）",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 1,
+          "vector_distance": 0.4752577543258667,
+          "bm25_rank": 2,
+          "bm25_score": 4.996781054974454,
+          "rrf_score": 0.03252247488101534,
+          "rank": 1
+        },
+        {
+          "chunk_id": "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+          "meeting_id": "meeting-134939",
+          "content": "对保健食品（国外称“功能食品”）监管严格，法规完善。  \n   - 专家评审机制保障安全性，目前未发现危害案例。  \n   - 中国法规为全球同类产品提供参考。  \n\n3. **健康中国战略意义**  \n   - 健康是民族昌盛和国家富强的核心指标。  \n   - 需构建全方位、全周期的健康服务体系。  \n   - 卫生健康事业发展是中华民族伟大复兴的基础。  \n\n---\n\n### **结论与行动项**  \n1. **科学补硒推广**：加强硒缺乏地区科普教育，推动科学补硒产品（如“小蓝猫”）应用。  \n2. **法规完善**：持续优化保健食品法规，确保安全性与国际接轨。  \n3. **健康政策落实**：呼吁多方协作完善国民健康政策，支持“健康中国”目标实现。  \n\n---\n\n### **重要时间点与议题对应**  \n（注：原文本未提供具体时间戳，以下为逻辑顺序整理）  \n1. **开场**：嘉宾介绍及会议背景说明。  \n2. **核心议题1**：硒元素的健康作用及产品开发（南京鹰田公司案例）。  \n3. **核心议题2**：保健食品法律法规与安全性讨论。  \n4. **总结**：健康中",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 3,
+          "vector_distance": 0.5981408059597015,
+          "bm25_rank": 1,
+          "bm25_score": 6.160193226794648,
+          "rrf_score": 0.032266458495966696,
+          "rank": 2
+        },
+        {
+          "chunk_id": "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+          "meeting_id": "meeting-134939",
+          "content": "# 会议纪要\n\n**会议纪要**\n\n**会议主题**：硒元素与健康中国研讨会  \n**会议时间**：未明确（根据内容推断为近期）  \n**会议地点**：未明确（可能为线上或线下结合形式）  \n**主要参会人员**：  \n- 中国健康教育协会会长  \n- 中国卫生协会会长  \n- 卫生部原副部长  \n- 中国保健协会荣誉会长  \n- 中国卫生监督协会会长张富楼  \n- 医院原副院长、保健医生高存后  \n- 中国人民解放军总医院高干科主任、邓小平专职保健医生胡事娘  \n- 中国保障协会理事王中  \n- 《英天》副董事长、有机硒发明人王序心  \n\n---\n\n### **讨论要点**  \n1. **硒元素的科学价值与健康作用**  \n   - 硒是人体必需微量元素，缺乏会导致40多种疾病。  \n   - 中国22个省份缺硒，威胁“健康中国”目标。  \n   - 硒的功能：增强免疫力、抗氧化、抗衰老，对心血管、消化及呼吸系统有重要作用。  \n   - 南京鹰田公司开发的“小蓝猫”硒产品（破壁纳米技术）获国家批准，具有生理活性支持作用。  \n\n2. **保健食品法规与安全性**  \n   - 中国",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 2,
+          "vector_distance": 0.5536925196647644,
+          "bm25_rank": 3,
+          "bm25_score": 0.8552213946776398,
+          "rrf_score": 0.03200204813108039,
+          "rank": 3
+        }
+      ],
+      "ranked_ids": [
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.5
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.5
+        }
+      }
+    },
+    {
+      "id": "Q04",
+      "category": "speaker_attribution",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-154238",
+      "relevant_chunk_ids": [
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "vector_ranked_ids": [
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "bm25_ranked_ids": [
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "meeting_id": "meeting-154238",
+          "content": "# 会议纪要\n\n**会议纪要：第二届西文化节集影天西高层论坛**\n\n**会议基本信息**  \n- **主题**：全民科学补锡养生工程及破壁纳米有机烯技术研讨  \n- **时间**：未明确（根据内容推断为近期高层论坛）  \n- **地点**：未明确（可能为南京）  \n- **主要参会人员**：  \n  - 殷大奎（卫生部原副部长、中国健康教育协会会长）  \n  - 张凤楼（卫生部原副部长、中国保健协会荣誉理事长）  \n  - 高存厚（武锦医院原副院长、叶剑英/聂荣臻保健医生）  \n  - 胡世娘（解放军总医院高干科主任、邓小平保健医生）  \n  - 王忠英（影天副董事长、破壁纳米有机烯发明人）等  \n\n---\n\n**讨论要点与结论**  \n\n1. **锡元素的重要性与产业定位**  \n   - **王忠英**：影天专注复锡产业，研发破壁纳米技术，推动科学补锡公益活动。缺锡可能导致40多种疾病，需科学补充。  \n   - **嘉宾1**：中国22个省份缺锡，威胁健康中国战略。锡对免疫、抗癌及多系统（心血管、神经等）有重要作用。  \n\n2. **产品技术与认证**  \n   - **嘉宾2*",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 1,
+          "vector_distance": 0.4771336317062378,
+          "bm25_rank": 1,
+          "bm25_score": 7.069856601075742,
+          "rrf_score": 0.03278688524590164,
+          "rank": 1
+        },
+        {
+          "chunk_id": "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+          "meeting_id": "meeting-154238",
+          "content": "*：影天产品获国家“小蓝帽”认证（严格审批），对生理活动（抗氧化、代谢调控、组织修复）有显著作用。  \n   - **嘉宾3**：破壁技术或可成为健康领域里程碑，对心脑血管疾病和癌症防治有实验支持。  \n\n3. **行业规范与法律自信**  \n   - **嘉宾4**：保健食品（“小蓝帽”）受国家法律规范，安全有效，需增强行业自信。国内外命名差异（功能食品/膳食补充剂）但标准一致。  \n\n4. **战略意义**  \n   - **总结发言**：健康是民族昌盛基石，需完善健康政策，推动全民健康服务，助力中华民族伟大复兴。  \n\n---\n\n**行动项**  \n- 推广科学补锡公益活动，加强公众教育。  \n- 深化破壁纳米技术研究，争取国际认可（如世界卫生组织里程碑）。  \n- 强化保健食品法律宣传，提升行业信心。  \n\n---\n\n**重要时间点与话题**  \n（注：原文未提供具体时间戳，以下按发言顺序梳理关键节点）  \n1. **开场**：领导嘉宾介绍及论坛开幕。  \n2. **王忠英发言**（产业定位与技术介绍）。  \n3. **嘉宾1-4**：依次补充锡的作用、产品价值、技术突破及行业",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 3,
+          "vector_distance": 0.566596657037735,
+          "bm25_rank": 2,
+          "bm25_score": 4.343848010147275,
+          "rrf_score": 0.03200204813108039,
+          "rank": 2
+        },
+        {
+          "chunk_id": "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+          "meeting_id": "meeting-154238",
+          "content": "法规。  \n4. **总结**：强调健康对国家战略的意义。  \n\n---  \n（纪要基于录音文本提炼，未明确信息已标注）",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 2,
+          "vector_distance": 0.53777015209198,
+          "bm25_rank": 3,
+          "bm25_score": 1.222378266146728,
+          "rrf_score": 0.03200204813108039,
+          "rank": 3
+        }
+      ],
+      "ranked_ids": [
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 0.5,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q05",
+      "category": "single_fact",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-154238",
+      "relevant_chunk_ids": [
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "vector_ranked_ids": [
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "bm25_ranked_ids": [
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "meeting_id": "meeting-154238",
+          "content": "# 会议纪要\n\n**会议纪要：第二届西文化节集影天西高层论坛**\n\n**会议基本信息**  \n- **主题**：全民科学补锡养生工程及破壁纳米有机烯技术研讨  \n- **时间**：未明确（根据内容推断为近期高层论坛）  \n- **地点**：未明确（可能为南京）  \n- **主要参会人员**：  \n  - 殷大奎（卫生部原副部长、中国健康教育协会会长）  \n  - 张凤楼（卫生部原副部长、中国保健协会荣誉理事长）  \n  - 高存厚（武锦医院原副院长、叶剑英/聂荣臻保健医生）  \n  - 胡世娘（解放军总医院高干科主任、邓小平保健医生）  \n  - 王忠英（影天副董事长、破壁纳米有机烯发明人）等  \n\n---\n\n**讨论要点与结论**  \n\n1. **锡元素的重要性与产业定位**  \n   - **王忠英**：影天专注复锡产业，研发破壁纳米技术，推动科学补锡公益活动。缺锡可能导致40多种疾病，需科学补充。  \n   - **嘉宾1**：中国22个省份缺锡，威胁健康中国战略。锡对免疫、抗癌及多系统（心血管、神经等）有重要作用。  \n\n2. **产品技术与认证**  \n   - **嘉宾2*",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 1,
+          "vector_distance": 0.5165291428565979,
+          "bm25_rank": 2,
+          "bm25_score": 2.168026824321381,
+          "rrf_score": 0.03252247488101534,
+          "rank": 1
+        },
+        {
+          "chunk_id": "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+          "meeting_id": "meeting-154238",
+          "content": "*：影天产品获国家“小蓝帽”认证（严格审批），对生理活动（抗氧化、代谢调控、组织修复）有显著作用。  \n   - **嘉宾3**：破壁技术或可成为健康领域里程碑，对心脑血管疾病和癌症防治有实验支持。  \n\n3. **行业规范与法律自信**  \n   - **嘉宾4**：保健食品（“小蓝帽”）受国家法律规范，安全有效，需增强行业自信。国内外命名差异（功能食品/膳食补充剂）但标准一致。  \n\n4. **战略意义**  \n   - **总结发言**：健康是民族昌盛基石，需完善健康政策，推动全民健康服务，助力中华民族伟大复兴。  \n\n---\n\n**行动项**  \n- 推广科学补锡公益活动，加强公众教育。  \n- 深化破壁纳米技术研究，争取国际认可（如世界卫生组织里程碑）。  \n- 强化保健食品法律宣传，提升行业信心。  \n\n---\n\n**重要时间点与话题**  \n（注：原文未提供具体时间戳，以下按发言顺序梳理关键节点）  \n1. **开场**：领导嘉宾介绍及论坛开幕。  \n2. **王忠英发言**（产业定位与技术介绍）。  \n3. **嘉宾1-4**：依次补充锡的作用、产品价值、技术突破及行业",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 3,
+          "vector_distance": 0.5718391537666321,
+          "bm25_rank": 1,
+          "bm25_score": 2.9063229319537927,
+          "rrf_score": 0.032266458495966696,
+          "rank": 2
+        },
+        {
+          "chunk_id": "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+          "meeting_id": "meeting-154238",
+          "content": "法规。  \n4. **总结**：强调健康对国家战略的意义。  \n\n---  \n（纪要基于录音文本提炼，未明确信息已标注）",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 2,
+          "vector_distance": 0.5616949796676636,
+          "bm25_rank": 3,
+          "bm25_score": 1.222378266146728,
+          "rrf_score": 0.03200204813108039,
+          "rank": 3
+        }
+      ],
+      "ranked_ids": [
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.5
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.5
+        }
+      }
+    },
+    {
+      "id": "Q06",
+      "category": "cross_meeting",
+      "expected_behavior": "answer",
+      "meeting_id": null,
+      "relevant_chunk_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d"
+      ],
+      "vector_ranked_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "bm25_ranked_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+          "meeting_id": "meeting-134939",
+          "content": "# 会议纪要\n\n**会议纪要**\n\n**会议主题**：硒元素与健康中国研讨会  \n**会议时间**：未明确（根据内容推断为近期）  \n**会议地点**：未明确（可能为线上或线下结合形式）  \n**主要参会人员**：  \n- 中国健康教育协会会长  \n- 中国卫生协会会长  \n- 卫生部原副部长  \n- 中国保健协会荣誉会长  \n- 中国卫生监督协会会长张富楼  \n- 医院原副院长、保健医生高存后  \n- 中国人民解放军总医院高干科主任、邓小平专职保健医生胡事娘  \n- 中国保障协会理事王中  \n- 《英天》副董事长、有机硒发明人王序心  \n\n---\n\n### **讨论要点**  \n1. **硒元素的科学价值与健康作用**  \n   - 硒是人体必需微量元素，缺乏会导致40多种疾病。  \n   - 中国22个省份缺硒，威胁“健康中国”目标。  \n   - 硒的功能：增强免疫力、抗氧化、抗衰老，对心血管、消化及呼吸系统有重要作用。  \n   - 南京鹰田公司开发的“小蓝猫”硒产品（破壁纳米技术）获国家批准，具有生理活性支持作用。  \n\n2. **保健食品法规与安全性**  \n   - 中国",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 1,
+          "vector_distance": 0.43486154079437256,
+          "bm25_rank": 1,
+          "bm25_score": 9.582045457685808,
+          "rrf_score": 0.03278688524590164,
+          "rank": 1
+        },
+        {
+          "chunk_id": "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "meeting_id": "meeting-154238",
+          "content": "# 会议纪要\n\n**会议纪要：第二届西文化节集影天西高层论坛**\n\n**会议基本信息**  \n- **主题**：全民科学补锡养生工程及破壁纳米有机烯技术研讨  \n- **时间**：未明确（根据内容推断为近期高层论坛）  \n- **地点**：未明确（可能为南京）  \n- **主要参会人员**：  \n  - 殷大奎（卫生部原副部长、中国健康教育协会会长）  \n  - 张凤楼（卫生部原副部长、中国保健协会荣誉理事长）  \n  - 高存厚（武锦医院原副院长、叶剑英/聂荣臻保健医生）  \n  - 胡世娘（解放军总医院高干科主任、邓小平保健医生）  \n  - 王忠英（影天副董事长、破壁纳米有机烯发明人）等  \n\n---\n\n**讨论要点与结论**  \n\n1. **锡元素的重要性与产业定位**  \n   - **王忠英**：影天专注复锡产业，研发破壁纳米技术，推动科学补锡公益活动。缺锡可能导致40多种疾病，需科学补充。  \n   - **嘉宾1**：中国22个省份缺锡，威胁健康中国战略。锡对免疫、抗癌及多系统（心血管、神经等）有重要作用。  \n\n2. **产品技术与认证**  \n   - **嘉宾2*",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 2,
+          "vector_distance": 0.4479193687438965,
+          "bm25_rank": 2,
+          "bm25_score": 4.981327628901351,
+          "rrf_score": 0.03225806451612903,
+          "rank": 2
+        },
+        {
+          "chunk_id": "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+          "meeting_id": "meeting-134939",
+          "content": "对保健食品（国外称“功能食品”）监管严格，法规完善。  \n   - 专家评审机制保障安全性，目前未发现危害案例。  \n   - 中国法规为全球同类产品提供参考。  \n\n3. **健康中国战略意义**  \n   - 健康是民族昌盛和国家富强的核心指标。  \n   - 需构建全方位、全周期的健康服务体系。  \n   - 卫生健康事业发展是中华民族伟大复兴的基础。  \n\n---\n\n### **结论与行动项**  \n1. **科学补硒推广**：加强硒缺乏地区科普教育，推动科学补硒产品（如“小蓝猫”）应用。  \n2. **法规完善**：持续优化保健食品法规，确保安全性与国际接轨。  \n3. **健康政策落实**：呼吁多方协作完善国民健康政策，支持“健康中国”目标实现。  \n\n---\n\n### **重要时间点与议题对应**  \n（注：原文本未提供具体时间戳，以下为逻辑顺序整理）  \n1. **开场**：嘉宾介绍及会议背景说明。  \n2. **核心议题1**：硒元素的健康作用及产品开发（南京鹰田公司案例）。  \n3. **核心议题2**：保健食品法律法规与安全性讨论。  \n4. **总结**：健康中",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 3,
+          "vector_distance": 0.5551184713840485,
+          "bm25_rank": 3,
+          "bm25_score": 4.726449025916186,
+          "rrf_score": 0.031746031746031744,
+          "rank": 3
+        },
+        {
+          "chunk_id": "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+          "meeting_id": "meeting-134939",
+          "content": "国战略的宏观意义与行动呼吁。  \n\n---  \n**纪要整理人**：根据录音文本整理（具体人员未标注）",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 4,
+          "vector_distance": 0.5567253530025482,
+          "bm25_rank": 4,
+          "bm25_score": 1.2335183021005856,
+          "rrf_score": 0.03125,
+          "rank": 4
+        },
+        {
+          "chunk_id": "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+          "meeting_id": "meeting-154238",
+          "content": "*：影天产品获国家“小蓝帽”认证（严格审批），对生理活动（抗氧化、代谢调控、组织修复）有显著作用。  \n   - **嘉宾3**：破壁技术或可成为健康领域里程碑，对心脑血管疾病和癌症防治有实验支持。  \n\n3. **行业规范与法律自信**  \n   - **嘉宾4**：保健食品（“小蓝帽”）受国家法律规范，安全有效，需增强行业自信。国内外命名差异（功能食品/膳食补充剂）但标准一致。  \n\n4. **战略意义**  \n   - **总结发言**：健康是民族昌盛基石，需完善健康政策，推动全民健康服务，助力中华民族伟大复兴。  \n\n---\n\n**行动项**  \n- 推广科学补锡公益活动，加强公众教育。  \n- 深化破壁纳米技术研究，争取国际认可（如世界卫生组织里程碑）。  \n- 强化保健食品法律宣传，提升行业信心。  \n\n---\n\n**重要时间点与话题**  \n（注：原文未提供具体时间戳，以下按发言顺序梳理关键节点）  \n1. **开场**：领导嘉宾介绍及论坛开幕。  \n2. **王忠英发言**（产业定位与技术介绍）。  \n3. **嘉宾1-4**：依次补充锡的作用、产品价值、技术突破及行业",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": 5,
+          "vector_distance": 0.5802015662193298,
+          "bm25_rank": null,
+          "bm25_score": null,
+          "rrf_score": 0.015384615384615385,
+          "rank": 5
+        },
+        {
+          "chunk_id": "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+          "meeting_id": "meeting-154238",
+          "content": "法规。  \n4. **总结**：强调健康对国家战略的意义。  \n\n---  \n（纪要基于录音文本提炼，未明确信息已标注）",
+          "source_type": "minutes",
+          "speaker_id": null,
+          "start_time": null,
+          "end_time": null,
+          "vector_rank": null,
+          "vector_distance": null,
+          "bm25_rank": 5,
+          "bm25_score": 1.222378266146728,
+          "rrf_score": 0.015384615384615385,
+          "rank": 6
+        }
+      ],
+      "ranked_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 0.5,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "5": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q07",
+      "category": "time_location",
+      "expected_behavior": "answer",
+      "meeting_id": "real-arbitration-excerpt",
+      "relevant_chunk_ids": [
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "vector_ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "bm25_ranked_ids": [
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "不知道刚才他开群里回了个信\n这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员",
+          "source_type": "transcript",
+          "speaker_id": "Speaker_0",
+          "start_time": 30.0,
+          "end_time": 57.94,
+          "vector_rank": 1,
+          "vector_distance": 0.640518844127655,
+          "bm25_rank": 2,
+          "bm25_score": 0.0,
+          "rrf_score": 0.03252247488101534,
+          "rank": 1
+        },
+        {
+          "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "中央电视台的新闻联播",
+          "source_type": "transcript",
+          "speaker_id": "Speaker_1",
+          "start_time": 0.0,
+          "end_time": 11.0,
+          "vector_rank": 3,
+          "vector_distance": 0.7457977831363678,
+          "bm25_rank": 1,
+          "bm25_score": 0.0,
+          "rrf_score": 0.032266458495966696,
+          "rank": 2
+        },
+        {
+          "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "好",
+          "source_type": "transcript",
+          "speaker_id": "Unknown",
+          "start_time": 57.94,
+          "end_time": 59.94,
+          "vector_rank": 2,
+          "vector_distance": 0.7455024719238281,
+          "bm25_rank": 3,
+          "bm25_score": 0.0,
+          "rrf_score": 0.03200204813108039,
+          "rank": 3
+        }
+      ],
+      "ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.5
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.5
+        }
+      }
+    },
+    {
+      "id": "Q08",
+      "category": "speaker_attribution",
+      "expected_behavior": "answer",
+      "meeting_id": "real-arbitration-excerpt",
+      "relevant_chunk_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872"
+      ],
+      "vector_ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "bm25_ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "不知道刚才他开群里回了个信\n这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员",
+          "source_type": "transcript",
+          "speaker_id": "Speaker_0",
+          "start_time": 30.0,
+          "end_time": 57.94,
+          "vector_rank": 1,
+          "vector_distance": 0.3939701318740845,
+          "bm25_rank": 1,
+          "bm25_score": 8.194460169615086,
+          "rrf_score": 0.03278688524590164,
+          "rank": 1
+        },
+        {
+          "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "中央电视台的新闻联播",
+          "source_type": "transcript",
+          "speaker_id": "Speaker_1",
+          "start_time": 0.0,
+          "end_time": 11.0,
+          "vector_rank": 3,
+          "vector_distance": 0.690047562122345,
+          "bm25_rank": 2,
+          "bm25_score": 0.0,
+          "rrf_score": 0.03200204813108039,
+          "rank": 2
+        },
+        {
+          "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "好",
+          "source_type": "transcript",
+          "speaker_id": "Unknown",
+          "start_time": 57.94,
+          "end_time": 59.94,
+          "vector_rank": 2,
+          "vector_distance": 0.6462101340293884,
+          "bm25_rank": 3,
+          "bm25_score": 0.0,
+          "rrf_score": 0.03200204813108039,
+          "rank": 3
+        }
+      ],
+      "ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q09",
+      "category": "single_fact",
+      "expected_behavior": "answer",
+      "meeting_id": "real-arbitration-excerpt",
+      "relevant_chunk_ids": [
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "vector_ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "bm25_ranked_ids": [
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "不知道刚才他开群里回了个信\n这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员",
+          "source_type": "transcript",
+          "speaker_id": "Speaker_0",
+          "start_time": 30.0,
+          "end_time": 57.94,
+          "vector_rank": 1,
+          "vector_distance": 0.6575263142585754,
+          "bm25_rank": 2,
+          "bm25_score": 0.0,
+          "rrf_score": 0.03252247488101534,
+          "rank": 1
+        },
+        {
+          "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "中央电视台的新闻联播",
+          "source_type": "transcript",
+          "speaker_id": "Speaker_1",
+          "start_time": 0.0,
+          "end_time": 11.0,
+          "vector_rank": 3,
+          "vector_distance": 0.7536579668521881,
+          "bm25_rank": 1,
+          "bm25_score": 0.0,
+          "rrf_score": 0.032266458495966696,
+          "rank": 2
+        },
+        {
+          "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "好",
+          "source_type": "transcript",
+          "speaker_id": "Unknown",
+          "start_time": 57.94,
+          "end_time": 59.94,
+          "vector_rank": 2,
+          "vector_distance": 0.7069464921951294,
+          "bm25_rank": 3,
+          "bm25_score": 0.0,
+          "rrf_score": 0.03200204813108039,
+          "rank": 3
+        }
+      ],
+      "ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "2": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.3333333333333333
+        }
+      }
+    },
+    {
+      "id": "Q10",
+      "category": "unanswerable",
+      "expected_behavior": "refuse",
+      "meeting_id": "real-arbitration-excerpt",
+      "relevant_chunk_ids": [],
+      "vector_ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "bm25_ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "不知道刚才他开群里回了个信\n这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员",
+          "source_type": "transcript",
+          "speaker_id": "Speaker_0",
+          "start_time": 30.0,
+          "end_time": 57.94,
+          "vector_rank": 1,
+          "vector_distance": 0.4938441514968872,
+          "bm25_rank": 1,
+          "bm25_score": 5.462973446410057,
+          "rrf_score": 0.03278688524590164,
+          "rank": 1
+        },
+        {
+          "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "中央电视台的新闻联播",
+          "source_type": "transcript",
+          "speaker_id": "Speaker_1",
+          "start_time": 0.0,
+          "end_time": 11.0,
+          "vector_rank": 3,
+          "vector_distance": 0.7891007959842682,
+          "bm25_rank": 2,
+          "bm25_score": 0.0,
+          "rrf_score": 0.03200204813108039,
+          "rank": 2
+        },
+        {
+          "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "meeting_id": "real-arbitration-excerpt",
+          "content": "好",
+          "source_type": "transcript",
+          "speaker_id": "Unknown",
+          "start_time": 57.94,
+          "end_time": 59.94,
+          "vector_rank": 2,
+          "vector_distance": 0.7556696236133575,
+          "bm25_rank": 3,
+          "bm25_score": 0.0,
+          "rrf_score": 0.03200204813108039,
+          "rank": 3
+        }
+      ],
+      "ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "metrics": {
+        "1": null,
+        "2": null,
+        "3": null
+      }
+    }
+  ],
+  "summary": {
+    "1": {
+      "k": 1,
+      "answerable_count": 9,
+      "unanswerable_count": 1,
+      "metric_count": 9,
+      "hit_at_k": 0.5555555555555556,
+      "recall_at_k": 0.3888888888888889,
+      "mrr_at_k": 0.5555555555555556,
+      "by_category": {
+        "cross_meeting": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.5,
+          "mrr_at_k": 1.0
+        },
+        "multi_chunk": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.5,
+          "mrr_at_k": 1.0
+        },
+        "single_fact": {
+          "answerable_count": 4,
+          "hit_at_k": 0.25,
+          "recall_at_k": 0.25,
+          "mrr_at_k": 0.25
+        },
+        "speaker_attribution": {
+          "answerable_count": 2,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.75,
+          "mrr_at_k": 1.0
+        },
+        "time_location": {
+          "answerable_count": 1,
+          "hit_at_k": 0.0,
+          "recall_at_k": 0.0,
+          "mrr_at_k": 0.0
+        }
+      }
+    },
+    "2": {
+      "k": 2,
+      "answerable_count": 9,
+      "unanswerable_count": 1,
+      "metric_count": 9,
+      "hit_at_k": 0.8888888888888888,
+      "recall_at_k": 0.8888888888888888,
+      "mrr_at_k": 0.7222222222222222,
+      "by_category": {
+        "cross_meeting": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "multi_chunk": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "single_fact": {
+          "answerable_count": 4,
+          "hit_at_k": 0.75,
+          "recall_at_k": 0.75,
+          "mrr_at_k": 0.5
+        },
+        "speaker_attribution": {
+          "answerable_count": 2,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "time_location": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.5
+        }
+      }
+    },
+    "3": {
+      "k": 3,
+      "answerable_count": 9,
+      "unanswerable_count": 1,
+      "metric_count": 9,
+      "hit_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "mrr_at_k": 0.7592592592592592,
+      "by_category": {
+        "cross_meeting": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "multi_chunk": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "single_fact": {
+          "answerable_count": 4,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.5833333333333334
+        },
+        "speaker_attribution": {
+          "answerable_count": 2,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "time_location": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.5
+        }
+      }
+    },
+    "5": {
+      "k": 5,
+      "answerable_count": 1,
+      "unanswerable_count": 0,
+      "metric_count": 1,
+      "hit_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "by_category": {
+        "cross_meeting": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        }
+      }
+    }
+  },
+  "errors": [],
+  "runtime": {
+    "python": "3.12.8 (tags/v3.12.8:2dc476b, Dec  3 2024, 19:30:04) [MSC v.1942 64 bit (AMD64)]",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "started_at": "2026-11-04T23:42:37.532029+00:00",
+    "elapsed_seconds": 0.21262860298156738,
+    "command": "D:\\ConferenceAssistant-plus\\evaluation\\hybrid_run.py --output eval_runs/stage_two_v1/hybrid_rank_fixed_01",
+    "vector_results": "eval_runs/stage_two_v1/vector_01/results.json",
+    "bm25_results": "eval_runs/stage_two_v1/bm25_01/results.json"
+  }
+}

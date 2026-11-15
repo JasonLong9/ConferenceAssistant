@@ -1,0 +1,13 @@
+{
+  "corpus_dir": "eval_data/stage_two_v1",
+  "questions": "annotations/stage_two_v1/questions.ai_proposed.jsonl",
+  "embedding_identity": "Xenova/bge-small-zh-v1.5/onnx/model_quantized.onnx-cls-v1",
+  "model_revision": "75c43b069aac4d136ba6bc1122f995fedcfd2781",
+  "pooling": "CLS",
+  "normalization": "L2",
+  "dimension": 512,
+  "distance": "cosine",
+  "ranking": ["cosine_distance_ascending", "chunk_id_ascending"],
+  "top_k": [1, 2, 3, 5],
+  "offline": true
+}

@@ -1,0 +1,702 @@
+{
+  "corpus_fingerprint": "ab5648cf56029bf65b8eb6f20d8525d6baecffa778cd9594005d14800b420424",
+  "index_fingerprint": "9db7ba4b496a364cd593d365fbea356d25b67282d7be3badad22a8703ea95852",
+  "questions_sha256": "8d51228ecb314f2e8e847ca26d90dfcb6a57083fbef09ac1dc1f8a61755bdda7",
+  "question_count": 10,
+  "embedding": {
+    "embedding_identity": "Xenova/bge-small-zh-v1.5/onnx/model_quantized.onnx-cls-v1",
+    "revision": "75c43b069aac4d136ba6bc1122f995fedcfd2781",
+    "files": {
+      "model": {
+        "sha256": "15b717c382bcb518ba457b93ea6850ede7f4f1cd8937454aa06972366cd19bcc",
+        "bytes": 24010842
+      },
+      "tokenizer": {
+        "sha256": "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26",
+        "bytes": 439125
+      }
+    },
+    "pooling": "CLS",
+    "normalization": "L2",
+    "dimension": 512,
+    "distance": "cosine",
+    "query_instruction": null,
+    "ranking": [
+      "cosine_distance_ascending",
+      "chunk_id_ascending"
+    ],
+    "chunk_ids": [
+      "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+      "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+      "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+      "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+      "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+      "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+      "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+      "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+      "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+    ],
+    "chunk_content_sha256": [
+      "4f3fd0c7962841fe0d037e8bbd8c102768b0dd86ea9bb4fab424ae5a29b57447",
+      "35bee23c2a507a0a51554d36c1d22dd07cff9a0457238d36e487bc7ce43b7d5a",
+      "151a8bce2471e48c12dd9064355a24544b7ef4a6f042b0ccdbdaf7e78fc01303",
+      "ef60417910e226ae3a8c11d145ddd103df189293b9a8065b5f6f3fa5d1e9ab5d",
+      "9df6d2185d96eb524b94da87d79114327bf9311a565ed8033d13c976e598054c",
+      "c5c7b7ae122517d1e011da189905b4cb449318e2145c3d43f58549416bf06f90",
+      "e459ee4b2694eec89f9dbfb8d3367fc4ee65c3e75b9549a778c7c7ed1996e63b",
+      "bafb75b2691369adee068e86fb9d85b1108a2302937614a5ca3457bfba40295d",
+      "f867f34178594f891eb70a4260f62b1d9289cfa60394f9fee1cbbe4a8b4bf436"
+    ]
+  },
+  "retrieval": {
+    "top_k": [
+      1,
+      2,
+      3,
+      5
+    ],
+    "filters": "meeting_id exact match; null means global",
+    "ranking": [
+      "cosine_distance_ascending",
+      "chunk_id_ascending"
+    ]
+  },
+  "questions": [
+    {
+      "id": "Q01",
+      "category": "single_fact",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-134939",
+      "relevant_chunk_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+          "meeting_id": "meeting-134939",
+          "distance": 0.24004524946212769
+        },
+        {
+          "chunk_id": "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+          "meeting_id": "meeting-134939",
+          "distance": 0.33941376209259033
+        },
+        {
+          "chunk_id": "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+          "meeting_id": "meeting-134939",
+          "distance": 0.5944743156433105
+        }
+      ],
+      "ranked_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q02",
+      "category": "multi_chunk",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-134939",
+      "relevant_chunk_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+          "meeting_id": "meeting-134939",
+          "distance": 0.41356009244918823
+        },
+        {
+          "chunk_id": "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+          "meeting_id": "meeting-134939",
+          "distance": 0.49459731578826904
+        },
+        {
+          "chunk_id": "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+          "meeting_id": "meeting-134939",
+          "distance": 0.5524950623512268
+        }
+      ],
+      "ranked_ids": [
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 0.5,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q03",
+      "category": "single_fact",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-134939",
+      "relevant_chunk_ids": [
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+          "meeting_id": "meeting-134939",
+          "distance": 0.4752577543258667
+        },
+        {
+          "chunk_id": "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+          "meeting_id": "meeting-134939",
+          "distance": 0.5536925196647644
+        },
+        {
+          "chunk_id": "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+          "meeting_id": "meeting-134939",
+          "distance": 0.5981408059597015
+        }
+      ],
+      "ranked_ids": [
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "2": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.3333333333333333
+        }
+      }
+    },
+    {
+      "id": "Q04",
+      "category": "speaker_attribution",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-154238",
+      "relevant_chunk_ids": [
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "meeting_id": "meeting-154238",
+          "distance": 0.4771336317062378
+        },
+        {
+          "chunk_id": "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+          "meeting_id": "meeting-154238",
+          "distance": 0.53777015209198
+        },
+        {
+          "chunk_id": "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+          "meeting_id": "meeting-154238",
+          "distance": 0.566596657037735
+        }
+      ],
+      "ranked_ids": [
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 0.5,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 0.5,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q05",
+      "category": "single_fact",
+      "expected_behavior": "answer",
+      "meeting_id": "meeting-154238",
+      "relevant_chunk_ids": [
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "meeting_id": "meeting-154238",
+          "distance": 0.5165291428565979
+        },
+        {
+          "chunk_id": "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+          "meeting_id": "meeting-154238",
+          "distance": 0.5616949796676636
+        },
+        {
+          "chunk_id": "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+          "meeting_id": "meeting-154238",
+          "distance": 0.5718391537666321
+        }
+      ],
+      "ranked_ids": [
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "2": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.3333333333333333
+        }
+      }
+    },
+    {
+      "id": "Q06",
+      "category": "cross_meeting",
+      "expected_behavior": "answer",
+      "meeting_id": null,
+      "relevant_chunk_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+          "meeting_id": "meeting-134939",
+          "distance": 0.43486154079437256
+        },
+        {
+          "chunk_id": "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "meeting_id": "meeting-154238",
+          "distance": 0.4479193687438965
+        },
+        {
+          "chunk_id": "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+          "meeting_id": "meeting-134939",
+          "distance": 0.5551184713840485
+        },
+        {
+          "chunk_id": "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+          "meeting_id": "meeting-134939",
+          "distance": 0.5567253530025482
+        },
+        {
+          "chunk_id": "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+          "meeting_id": "meeting-154238",
+          "distance": 0.5802015662193298
+        }
+      ],
+      "ranked_ids": [
+        "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+        "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+        "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+        "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+        "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 0.5,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "5": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q07",
+      "category": "time_location",
+      "expected_behavior": "answer",
+      "meeting_id": "real-arbitration-excerpt",
+      "relevant_chunk_ids": [
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.640518844127655
+        },
+        {
+          "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.7455024719238281
+        },
+        {
+          "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.7457977831363678
+        }
+      ],
+      "ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "2": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.3333333333333333
+        }
+      }
+    },
+    {
+      "id": "Q08",
+      "category": "speaker_attribution",
+      "expected_behavior": "answer",
+      "meeting_id": "real-arbitration-excerpt",
+      "relevant_chunk_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.3939701318740845
+        },
+        {
+          "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.6462101340293884
+        },
+        {
+          "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.690047562122345
+        }
+      ],
+      "ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 1.0
+        }
+      }
+    },
+    {
+      "id": "Q09",
+      "category": "single_fact",
+      "expected_behavior": "answer",
+      "meeting_id": "real-arbitration-excerpt",
+      "relevant_chunk_ids": [
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a"
+      ],
+      "ranked": [
+        {
+          "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.6575263142585754
+        },
+        {
+          "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.7069464921951294
+        },
+        {
+          "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.7536579668521881
+        }
+      ],
+      "ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "metrics": {
+        "1": {
+          "hit": 0,
+          "recall": 0.0,
+          "mrr": 0.0
+        },
+        "2": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.5
+        },
+        "3": {
+          "hit": 1,
+          "recall": 1.0,
+          "mrr": 0.5
+        }
+      }
+    },
+    {
+      "id": "Q10",
+      "category": "unanswerable",
+      "expected_behavior": "refuse",
+      "meeting_id": "real-arbitration-excerpt",
+      "relevant_chunk_ids": [],
+      "ranked": [
+        {
+          "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.4938441514968872
+        },
+        {
+          "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.7556696236133575
+        },
+        {
+          "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "meeting_id": "real-arbitration-excerpt",
+          "distance": 0.7891007959842682
+        }
+      ],
+      "ranked_ids": [
+        "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+        "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "metrics": {
+        "1": null,
+        "2": null,
+        "3": null
+      }
+    }
+  ],
+  "summary": {
+    "1": {
+      "k": 1,
+      "answerable_count": 9,
+      "unanswerable_count": 1,
+      "metric_count": 9,
+      "hit_at_k": 0.5555555555555556,
+      "recall_at_k": 0.3888888888888889,
+      "mrr_at_k": 0.5555555555555556,
+      "by_category": {
+        "cross_meeting": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.5,
+          "mrr_at_k": 1.0
+        },
+        "multi_chunk": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.5,
+          "mrr_at_k": 1.0
+        },
+        "single_fact": {
+          "answerable_count": 4,
+          "hit_at_k": 0.25,
+          "recall_at_k": 0.25,
+          "mrr_at_k": 0.25
+        },
+        "speaker_attribution": {
+          "answerable_count": 2,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.75,
+          "mrr_at_k": 1.0
+        },
+        "time_location": {
+          "answerable_count": 1,
+          "hit_at_k": 0.0,
+          "recall_at_k": 0.0,
+          "mrr_at_k": 0.0
+        }
+      }
+    },
+    "2": {
+      "k": 2,
+      "answerable_count": 9,
+      "unanswerable_count": 1,
+      "metric_count": 9,
+      "hit_at_k": 0.6666666666666666,
+      "recall_at_k": 0.6111111111111112,
+      "mrr_at_k": 0.6111111111111112,
+      "by_category": {
+        "cross_meeting": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "multi_chunk": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "single_fact": {
+          "answerable_count": 4,
+          "hit_at_k": 0.5,
+          "recall_at_k": 0.5,
+          "mrr_at_k": 0.375
+        },
+        "speaker_attribution": {
+          "answerable_count": 2,
+          "hit_at_k": 1.0,
+          "recall_at_k": 0.75,
+          "mrr_at_k": 1.0
+        },
+        "time_location": {
+          "answerable_count": 1,
+          "hit_at_k": 0.0,
+          "recall_at_k": 0.0,
+          "mrr_at_k": 0.0
+        }
+      }
+    },
+    "3": {
+      "k": 3,
+      "answerable_count": 9,
+      "unanswerable_count": 1,
+      "metric_count": 9,
+      "hit_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "mrr_at_k": 0.7222222222222222,
+      "by_category": {
+        "cross_meeting": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "multi_chunk": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "single_fact": {
+          "answerable_count": 4,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.5416666666666666
+        },
+        "speaker_attribution": {
+          "answerable_count": 2,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        },
+        "time_location": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 0.3333333333333333
+        }
+      }
+    },
+    "5": {
+      "k": 5,
+      "answerable_count": 1,
+      "unanswerable_count": 0,
+      "metric_count": 1,
+      "hit_at_k": 1.0,
+      "recall_at_k": 1.0,
+      "mrr_at_k": 1.0,
+      "by_category": {
+        "cross_meeting": {
+          "answerable_count": 1,
+          "hit_at_k": 1.0,
+          "recall_at_k": 1.0,
+          "mrr_at_k": 1.0
+        }
+      }
+    }
+  },
+  "errors": [],
+  "runtime": {
+    "python": "3.12.8 (tags/v3.12.8:2dc476b, Dec  3 2024, 19:30:04) [MSC v.1942 64 bit (AMD64)]",
+    "platform": "Windows-11-10.0.26200-SP0",
+    "started_at": "2026-10-16T10:38:19.589049+00:00",
+    "elapsed_seconds": 1.9823198318481445,
+    "command": "D:\\ConferenceAssistant-plus\\evaluation\\run.py --output eval_runs/stage_two_v1/vector_01"
+  }
+}

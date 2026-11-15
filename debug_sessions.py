@@ -11,7 +11,8 @@ from meeting_chat import meeting_chat_manager
 def debug_sessions():
     """调试会话状态"""
     
-    os.environ["DEEPSEEK_API_KEY"] = "REDACTED_CREDENTIAL"
+    if not os.getenv("DEEPSEEK_API_KEY"):
+        raise RuntimeError("Set DEEPSEEK_API_KEY before running this script.")
     
     print("调试会话管理器状态...")
     print(f"当前会话数量: {len(meeting_chat_manager.sessions)}")

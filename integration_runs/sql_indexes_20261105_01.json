@@ -1,0 +1,252 @@
+{
+  "generated_at_utc": "2026-11-04T23:31:24.894472+00:00",
+  "environment": {
+    "python": "3.9.12",
+    "sqlite": "3.37.2",
+    "platform": "Windows-10-10.0.26200-SP0",
+    "journal_mode": "wal"
+  },
+  "dataset": {
+    "synthetic": true,
+    "tasks": 50000,
+    "meetings": 10000,
+    "visible_meetings": 1000,
+    "hot_meeting_task_fraction": 0.5,
+    "deep_offset": 10000
+  },
+  "method": {
+    "repeats": 40,
+    "warmups": 3,
+    "timer": "perf_counter_ns",
+    "scope": "SQL execution and fetchall; excludes HTTP, connection setup, ASR and models",
+    "cache": "warm SQLite/OS cache; no cold-cache or concurrent-load claim",
+    "analyze": false
+  },
+  "indexes": [
+    "CREATE INDEX IF NOT EXISTS meetings_visible_page ON meetings (updated_at DESC, meeting_id DESC) WHERE ready_version IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS tasks_meeting_page ON processing_tasks (meeting_id, created_at DESC, task_id DESC)",
+    "CREATE INDEX IF NOT EXISTS tasks_meeting_status_page ON processing_tasks (meeting_id, status, created_at DESC, task_id DESC)"
+  ],
+  "migration_ms": 184.2365,
+  "task_db_added_pages_bytes": 4186112,
+  "write_cost": {
+    "before": {
+      "batch_rows": 200,
+      "median_ms": 0.6818,
+      "p95_ms": 0.73,
+      "includes": "200 inserts and 200 status updates; rollback/commit/fsync excluded"
+    },
+    "after": {
+      "batch_rows": 200,
+      "median_ms": 6.323,
+      "p95_ms": 9.437,
+      "includes": "200 inserts and 200 status updates; rollback/commit/fsync excluded"
+    }
+  },
+  "queries": {
+    "meetings_first_page": {
+      "sql": "SELECT meeting_id, meeting_name, status, updated_at FROM meetings WHERE ready_version IS NOT NULL ORDER BY updated_at DESC, meeting_id DESC LIMIT ?",
+      "params": [
+        51
+      ],
+      "before": {
+        "plan": [
+          "SCAN meetings",
+          "USE TEMP B-TREE FOR ORDER BY"
+        ],
+        "median_ms": 0.39255,
+        "p95_ms": 0.4127,
+        "row_count": 51,
+        "result_sha256": "25d5e948924db24e0af5ead8fc70d5b75a84f505108da8392067c9c7b51f67cd"
+      },
+      "after": {
+        "plan": [
+          "SCAN meetings USING INDEX meetings_visible_page"
+        ],
+        "median_ms": 0.1518,
+        "p95_ms": 0.1975,
+        "row_count": 51,
+        "result_sha256": "25d5e948924db24e0af5ead8fc70d5b75a84f505108da8392067c9c7b51f67cd"
+      },
+      "results_identical": true,
+      "median_speedup": 2.5859683794466406
+    },
+    "meetings_cursor_page": {
+      "sql": "SELECT meeting_id, meeting_name, status, updated_at FROM meetings WHERE ready_version IS NOT NULL AND (updated_at, meeting_id) < (?, ?) ORDER BY updated_at DESC, meeting_id DESC LIMIT ?",
+      "params": [
+        "2026-01-13 00:00:00",
+        "meeting-009840",
+        51
+      ],
+      "before": {
+        "plan": [
+          "SCAN meetings",
+          "USE TEMP B-TREE FOR ORDER BY"
+        ],
+        "median_ms": 0.39245,
+        "p95_ms": 0.4013,
+        "row_count": 51,
+        "result_sha256": "9727b60a9cf08ff876f97b779de9d979d5c2935725a38514349332d04815ddb4"
+      },
+      "after": {
+        "plan": [
+          "SEARCH meetings USING INDEX meetings_visible_page ((updated_at,meeting_id)<(?,?))"
+        ],
+        "median_ms": 0.15855,
+        "p95_ms": 0.2945,
+        "row_count": 51,
+        "result_sha256": "9727b60a9cf08ff876f97b779de9d979d5c2935725a38514349332d04815ddb4"
+      },
+      "results_identical": true,
+      "median_speedup": 2.4752444023967204
+    },
+    "tasks_meeting_first_page": {
+      "sql": "SELECT task_id, meeting_id, status, stage, progress, created_at, updated_at FROM processing_tasks WHERE meeting_id=? ORDER BY created_at DESC, task_id DESC LIMIT ?",
+      "params": [
+        "meeting-0000",
+        51
+      ],
+      "before": {
+        "plan": [
+          "SCAN processing_tasks",
+          "USE TEMP B-TREE FOR ORDER BY"
+        ],
+        "median_ms": 11.91185,
+        "p95_ms": 12.7239,
+        "row_count": 51,
+        "result_sha256": "90af69bc6ad1afb032c1496bae42f09b48642f06692be059db2d7612489adf4d"
+      },
+      "after": {
+        "plan": [
+          "SEARCH processing_tasks USING INDEX tasks_meeting_page (meeting_id=?)"
+        ],
+        "median_ms": 0.1553,
+        "p95_ms": 0.2679,
+        "row_count": 51,
+        "result_sha256": "90af69bc6ad1afb032c1496bae42f09b48642f06692be059db2d7612489adf4d"
+      },
+      "results_identical": true,
+      "median_speedup": 76.70218931101094
+    },
+    "tasks_status_first_page": {
+      "sql": "SELECT task_id, meeting_id, status, stage, progress, created_at, updated_at FROM processing_tasks WHERE meeting_id=? AND status=? ORDER BY created_at DESC, task_id DESC LIMIT ?",
+      "params": [
+        "meeting-0000",
+        "queued",
+        51
+      ],
+      "before": {
+        "plan": [
+          "SCAN processing_tasks",
+          "USE TEMP B-TREE FOR ORDER BY"
+        ],
+        "median_ms": 7.0906,
+        "p95_ms": 8.0876,
+        "row_count": 51,
+        "result_sha256": "c95a15dd68a310117f1d28014efcc666af85b95007c8057c016128e0c7127fd1"
+      },
+      "after": {
+        "plan": [
+          "SEARCH processing_tasks USING INDEX tasks_meeting_status_page (meeting_id=? AND status=?)"
+        ],
+        "median_ms": 0.15050000000000002,
+        "p95_ms": 0.3134,
+        "row_count": 51,
+        "result_sha256": "c95a15dd68a310117f1d28014efcc666af85b95007c8057c016128e0c7127fd1"
+      },
+      "results_identical": true,
+      "median_speedup": 47.113621262458466
+    },
+    "tasks_cursor_deep_page": {
+      "sql": "SELECT task_id, meeting_id, status, stage, progress, created_at, updated_at FROM processing_tasks WHERE meeting_id=? AND (created_at, task_id) < (?, ?) ORDER BY created_at DESC, task_id DESC LIMIT ?",
+      "params": [
+        "meeting-0000",
+        10000.0,
+        "task-00030000",
+        51
+      ],
+      "before": {
+        "plan": [
+          "SCAN processing_tasks",
+          "USE TEMP B-TREE FOR ORDER BY"
+        ],
+        "median_ms": 10.046949999999999,
+        "p95_ms": 10.9391,
+        "row_count": 51,
+        "result_sha256": "e37efe17238b43437fb915e543b579d80a17db2cbe0b0d372f0e3c2f8b8e7f69"
+      },
+      "after": {
+        "plan": [
+          "SEARCH processing_tasks USING INDEX tasks_meeting_page (meeting_id=? AND (created_at,task_id)<(?,?))"
+        ],
+        "median_ms": 0.1711,
+        "p95_ms": 0.2787,
+        "row_count": 51,
+        "result_sha256": "e37efe17238b43437fb915e543b579d80a17db2cbe0b0d372f0e3c2f8b8e7f69"
+      },
+      "results_identical": true,
+      "median_speedup": 58.719754529514894
+    },
+    "tasks_offset_deep_page": {
+      "sql": "SELECT task_id,meeting_id,status,stage,progress,created_at,updated_at FROM processing_tasks WHERE meeting_id=? ORDER BY created_at DESC,task_id DESC LIMIT ? OFFSET ?",
+      "params": [
+        "meeting-0000",
+        51,
+        10000
+      ],
+      "before": {
+        "plan": [
+          "SCAN processing_tasks",
+          "USE TEMP B-TREE FOR ORDER BY"
+        ],
+        "median_ms": 24.14815,
+        "p95_ms": 26.237,
+        "row_count": 51,
+        "result_sha256": "e37efe17238b43437fb915e543b579d80a17db2cbe0b0d372f0e3c2f8b8e7f69"
+      },
+      "after": {
+        "plan": [
+          "SEARCH processing_tasks USING INDEX tasks_meeting_page (meeting_id=?)"
+        ],
+        "median_ms": 1.3668,
+        "p95_ms": 3.1649,
+        "row_count": 51,
+        "result_sha256": "e37efe17238b43437fb915e543b579d80a17db2cbe0b0d372f0e3c2f8b8e7f69"
+      },
+      "results_identical": true,
+      "median_speedup": 17.66765437518291
+    },
+    "task_status_primary_key_control": {
+      "sql": "SELECT * FROM processing_tasks WHERE task_id=?",
+      "params": [
+        "task-00025000"
+      ],
+      "before": {
+        "plan": [
+          "SEARCH processing_tasks USING INDEX sqlite_autoindex_processing_tasks_1 (task_id=?)"
+        ],
+        "median_ms": 0.0075,
+        "p95_ms": 0.0095,
+        "row_count": 1,
+        "result_sha256": "5dc4b34f43dff86057c9403ff91a22830db95ce9b7973b918192bcc993561903"
+      },
+      "after": {
+        "plan": [
+          "SEARCH processing_tasks USING INDEX sqlite_autoindex_processing_tasks_1 (task_id=?)"
+        ],
+        "median_ms": 0.0378,
+        "p95_ms": 0.0704,
+        "row_count": 1,
+        "result_sha256": "5dc4b34f43dff86057c9403ff91a22830db95ce9b7973b918192bcc993561903"
+      },
+      "results_identical": true,
+      "median_speedup": 0.1984126984126984
+    }
+  },
+  "limitations": [
+    "Synthetic distributions are not production benchmarks.",
+    "Two task indexes add storage and status-update work.",
+    "Task ID lookup already has a primary-key index; speed changes there are noise.",
+    "Pagination is a live view, not a frozen snapshot or authorization boundary."
+  ]
+}

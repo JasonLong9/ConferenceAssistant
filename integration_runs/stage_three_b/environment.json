@@ -1,0 +1,125 @@
+{
+  "python": "C:\\Users\\James\\AppData\\Local\\Programs\\Python\\Python39\\python.exe",
+  "git": null,
+  "credential_present": false,
+  "packages": {
+    "langgraph": "0.2.53",
+    "chromadb": "1.5.5",
+    "onnxruntime": "1.19.2",
+    "huggingface-hub": "0.32.2",
+    "tokenizers": "0.21.1"
+  },
+  "indexes": {
+    ".rag-real": {
+      "meetings": [
+        [
+          "real-arbitration-excerpt",
+          "\u6cb3\u5317\u4eba\u8bbe\u4ef2\u88c1\u9700\u6c42\u4f1a\uff1a\u771f\u5b9e\u97f3\u9891\u5f00\u5934\u7247\u6bb5",
+          "ready"
+        ]
+      ],
+      "chunks": [
+        [
+          "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "real-arbitration-excerpt",
+          "transcript",
+          "Speaker_1",
+          0.0,
+          11.0
+        ],
+        [
+          "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "real-arbitration-excerpt",
+          "transcript",
+          "Speaker_0",
+          30.0,
+          57.94
+        ],
+        [
+          "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "real-arbitration-excerpt",
+          "transcript",
+          "Unknown",
+          57.94,
+          59.94
+        ]
+      ],
+      "settings": [
+        [
+          "embedding",
+          "Xenova/bge-small-zh-v1.5/onnx/model_quantized.onnx-cls-v1"
+        ]
+      ]
+    },
+    ".rag-data": {
+      "meetings": [
+        [
+          "meeting-134939",
+          "\u7852\u5143\u7d20\u4e0e\u5065\u5eb7\u4e2d\u56fd\u7814\u8ba8\u4f1a",
+          "ready"
+        ],
+        [
+          "meeting-154238",
+          "\u7b2c\u4e8c\u5c4a\u897f\u6587\u5316\u8282\u96c6\u5f71\u5929\u897f\u9ad8\u5c42\u8bba\u575b",
+          "ready"
+        ]
+      ],
+      "chunks": [
+        [
+          "116877389b1f74b202af4b86c269c0698f9eb0a865ddce11c6a75d41f15fc512",
+          "meeting-134939",
+          "minutes",
+          null,
+          null,
+          null
+        ],
+        [
+          "fcbedda665c61910a552039f00ecc886640567a47600b0ba2674b06e3e5ca75c",
+          "meeting-134939",
+          "minutes",
+          null,
+          null,
+          null
+        ],
+        [
+          "d8d78badcfaea56977c335f4a1ccfe4a7fa82a1b690b852b02c8b4b89930a4fa",
+          "meeting-134939",
+          "minutes",
+          null,
+          null,
+          null
+        ],
+        [
+          "1789b376bbb068dd8450873f26220cb95acae1ac98d88b61150a0adbb8bed93d",
+          "meeting-154238",
+          "minutes",
+          null,
+          null,
+          null
+        ],
+        [
+          "360ea9bd76a91451f615ff97eff0a63bc9482dca863a0fb26eb3d807b0a7cbc2",
+          "meeting-154238",
+          "minutes",
+          null,
+          null,
+          null
+        ],
+        [
+          "a72acbc2cd6294d0d9e8341ef63d5fa10a9f8bed1735849fe00fcb0144d925db",
+          "meeting-154238",
+          "minutes",
+          null,
+          null,
+          null
+        ]
+      ],
+      "settings": [
+        [
+          "embedding",
+          "Xenova/bge-small-zh-v1.5/onnx/model_quantized.onnx-cls-v1"
+        ]
+      ]
+    }
+  }
+}

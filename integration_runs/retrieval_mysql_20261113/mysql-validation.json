@@ -1,0 +1,79 @@
+{
+  "server": "8.0.26",
+  "seed_tasks": 12000,
+  "task_lifecycle": "passed",
+  "queries": {
+    "all": {
+      "without_index": {
+        "explain": {
+          "id": 1,
+          "select_type": "SIMPLE",
+          "table": "processing_tasks",
+          "partitions": null,
+          "type": "ALL",
+          "possible_keys": null,
+          "key": null,
+          "key_len": null,
+          "ref": null,
+          "rows": 12083,
+          "filtered": 4.76,
+          "Extra": "Using where; Using filesort"
+        },
+        "median_ms": 3.5108500014757738
+      },
+      "with_index": {
+        "explain": {
+          "id": 1,
+          "select_type": "SIMPLE",
+          "table": "processing_tasks",
+          "partitions": null,
+          "type": "ref",
+          "possible_keys": "tasks_meeting_page,tasks_meeting_status_page",
+          "key": "tasks_meeting_page",
+          "key_len": "802",
+          "ref": "const",
+          "rows": 600,
+          "filtered": 100.0,
+          "Extra": null
+        },
+        "median_ms": 0.4574499907903373
+      }
+    },
+    "queued": {
+      "without_index": {
+        "explain": {
+          "id": 1,
+          "select_type": "SIMPLE",
+          "table": "processing_tasks",
+          "partitions": null,
+          "type": "ALL",
+          "possible_keys": null,
+          "key": null,
+          "key_len": null,
+          "ref": null,
+          "rows": 12083,
+          "filtered": 0.48,
+          "Extra": "Using where; Using filesort"
+        },
+        "median_ms": 3.8262999878497794
+      },
+      "with_index": {
+        "explain": {
+          "id": 1,
+          "select_type": "SIMPLE",
+          "table": "processing_tasks",
+          "partitions": null,
+          "type": "ref",
+          "possible_keys": "tasks_meeting_page,tasks_meeting_status_page",
+          "key": "tasks_meeting_status_page",
+          "key_len": "868",
+          "ref": "const,const",
+          "rows": 400,
+          "filtered": 100.0,
+          "Extra": null
+        },
+        "median_ms": 0.4958000063197687
+      }
+    }
+  }
+}

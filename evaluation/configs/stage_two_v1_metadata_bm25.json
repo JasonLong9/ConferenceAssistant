@@ -1,0 +1,14 @@
+{
+  "experiment": "stage_two_v1_metadata_bm25",
+  "corpus_dir": "eval_data/stage_two_v1",
+  "questions": "annotations/stage_two_v1/questions.ai_proposed.jsonl",
+  "run_id": "metadata_bm25",
+  "candidate_depth": 5,
+  "k_values": [1, 2, 3],
+  "global_k_values": [1, 2, 3, 5],
+  "weights": {"speaker": 1.0, "source_type": 0.5, "meeting_name": 0.5},
+  "normalization": "NFKC, trim, collapse whitespace, casefold",
+  "source_aliases": {"transcript": ["transcript", "转录", "真实转录"], "minutes": ["minutes", "纪要", "会议纪要"]},
+  "ranking": "total_score descending, chunk_id ascending",
+  "metadata_fields": ["speaker_id", "source_type", "meeting_name"]
+}

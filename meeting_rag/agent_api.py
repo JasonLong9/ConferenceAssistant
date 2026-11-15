@@ -1,0 +1,402 @@
+"""Optional FastAPI surface for the compiled stage-three Agent graph.
+
+The legacy ``/meeting/ask`` endpoint is intentionally untouched.  This module
+can be mounted by an existing application or run as a small standalone app.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from functools import lru_cache, partial
+import mimetypes
+import uuid
+from pathlib import Path
+from typing import Any, Callable, Dict, Optional
+
+from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Header, Query, Request
+from fastapi.responses import HTMLResponse, StreamingResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+from .processing import INDEX_LEASE, RECORDING_PART_MAX_BYTES, LeaseLost, TaskStore, keep_lease
+from .service import RagService
+from .chunks import build_chunks
+
+logger = logging.getLogger(__name__)
+SSE_AUTH_INTERVAL = 5.0
+
+
+class AgentAskRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    meeting_id: Optional[str] = Field(default=None, min_length=1, max_length=200)
+
+
+def _public_result(state: Dict[str, Any]) -> Dict[str, Any]:
+    docs = {d.get("chunk_id"): d for d in state.get("retrieval_results", [])}
+    checks = state.get("citation_checks", [])
+    cited_ids = []
+    for check in checks:
+        cid = check.get("resolved_chunk_id")
+        if cid and cid in docs and cid not in cited_ids and check.get("id_valid") and check.get("semantic_support") is not False:
+            cited_ids.append(cid)
+    sources = []
+    for cid in cited_ids:
+        d = docs[cid]
+        sources.append({
+            "chunk_id": cid, "meeting_id": d.get("meeting_id"),
+            "meeting_name": d.get("meeting_name"), "source_type": d.get("source_type"),
+            "speaker_id": d.get("speaker_id"), "start_time": d.get("start_time"),
+            "end_time": d.get("end_time"), "content": d.get("content"),
+        })
+    claims = []
+    for check in checks:
+        if check.get("claim") and check.get("resolved_chunk_id"):
+            claims.append({"text": check["claim"], "citation_chunk_id": check["resolved_chunk_id"],
+                           "id_valid": check.get("id_valid"), "semantic_support": check.get("semantic_support")})
+    reason = state.get("failure_reason")
+    if reason in ("retrieval_error", "generation_error") or str(reason or "").startswith("evidence_checker_error"):
+        status = "error"
+    elif state.get("status") == "answered":
+        status = "answered"
+    else:
+        status = "abstained"
+    # Candidate text and citations are public only after the graph reached a
+    # validated answered state.  Retrieval IDs remain useful for diagnostics,
+    # but failed candidates must never be presented as an answer.
+    final_answered = status == "answered" and not reason
+    if not final_answered:
+        cited_ids, claims, sources = [], [], []
+    return {"status": status, "answer": state.get("answer", "") if final_answered else "",
+            "failure_reason": reason, "evidence_reason": state.get("evidence_reason"),
+            "citations": cited_ids, "claims": claims, "sources": sources,
+            "retrieved_chunk_ids": [d.get("chunk_id") for d in state.get("retrieval_results", [])],
+            "retry_count": state.get("retry_count", 0),
+            "trace": [{"node": x.get("node"), "action": x.get("action"), "top_k": x.get("top_k"),
+                       "sufficient": x.get("sufficient")} for x in state.get("trace", [])]}
+
+
+def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Callable[..., Any]] = None,
+                     processing_store: Optional[TaskStore] = None, access_tokens=None,
+                     frontend_dir=None, auth=None) -> FastAPI:
+    """Create an app using already initialized production resources.
+
+    ``service`` and ``client`` are injected so tests never load indexes or call
+    a real model.  The production caller should initialize them once at startup.
+    """
+    from .real_agent import build_real_graph
+    factory = graph_factory or build_real_graph
+    app = FastAPI(title="ConferenceAssistant Agent API", version="stage-three-b")
+    app.state.demo_mode = False
+    app.state.processing_store = processing_store
+    app.state.index_loop = None
+    index_stop = asyncio.Event()
+    if frontend_dir is not None:
+        mimetypes.init()
+        mimetypes.add_type("text/javascript", ".js")
+        app.mount("/app", StaticFiles(directory=frontend_dir, html=True), name="frontend")
+
+    if auth is not None:
+        from .auth_api import install_auth
+        install_auth(app, auth)
+    elif access_tokens is not None:
+        from hmac import compare_digest
+        from starlette.responses import JSONResponse
+
+        @app.middleware("http")
+        async def authorize(request: Request, call_next):
+            if request.method in {"GET", "HEAD"} and (request.url.path == "/api/agent"
+                                               or request.url.path.startswith("/app/")):
+                return await call_next(request)
+            scheme, _, supplied = request.headers.get("Authorization", "").partition(" ")
+            if scheme.lower() != "bearer" or not supplied:
+                return JSONResponse({"detail": "credentials required"}, status_code=401,
+                                    headers={"WWW-Authenticate": "Bearer"})
+            for token, scope in access_tokens.items():
+                if compare_digest(supplied.encode(), token.encode()):
+                    if scope is not None and (request.method, request.url.path) != ("POST", "/api/agent/ask"):
+                        return JSONResponse({"detail": "meeting token only permits questions"}, status_code=403)
+                    request.state.allowed_meetings = scope
+                    return await call_next(request)
+            return JSONResponse({"detail": "invalid credentials"}, status_code=401,
+                                headers={"WWW-Authenticate": "Bearer"})
+
+    @lru_cache(maxsize=64)
+    def graph_for(scope_label):
+        return factory(service, client, scope_label=scope_label)
+
+    @app.get("/api/agent", response_class=HTMLResponse)
+    async def agent_page():
+        if frontend_dir is not None:
+            return RedirectResponse("/app/")
+        if auth is not None or access_tokens is not None:
+            return HTMLResponse("Build the frontend to use the browser client.", status_code=503)
+        return HTMLResponse(_PAGE)
+
+    @app.get("/api/agent/meetings")
+    def agent_meetings():
+        try:
+            rows = service.db.execute(
+                "SELECT meeting_id, meeting_name FROM meetings "
+                "WHERE ready_version IS NOT NULL ORDER BY meeting_id"
+            ).fetchall()
+            return {"meetings": [{"meeting_id": row[0], "meeting_name": row[1]} for row in rows]}
+        except Exception:
+            raise HTTPException(status_code=503, detail="meeting metadata unavailable")
+
+    @app.get("/api/agent/mode")
+    async def agent_mode():
+        return {"mock": bool(app.state.demo_mode)}
+
+    @app.get("/api/agent/meetings/page")
+    async def meeting_page(limit: int = Query(default=50, ge=1, le=100),
+                           cursor: Optional[str] = Query(default=None, max_length=4096)):
+        if not hasattr(service, "list_meetings"):
+            raise HTTPException(status_code=503, detail="meeting pagination unavailable in this mode")
+        try:
+            return await asyncio.to_thread(service.list_meetings, limit=limit, cursor=cursor)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        except Exception:
+            raise HTTPException(status_code=503, detail="meeting metadata unavailable")
+
+    @app.post("/api/agent/ask")
+    async def agent_ask(request: AgentAskRequest, http: Request):
+        question = request.question.strip()
+        if not question:
+            raise HTTPException(status_code=422, detail="question must not be blank")
+        scope = getattr(http.state, "allowed_meetings", None)
+        if scope is not None and request.meeting_id and request.meeting_id not in scope:
+            raise HTTPException(status_code=404, detail="meeting not found")
+        def invoke():
+            label = None
+            if request.meeting_id:
+                try:
+                    row = service.db.execute("SELECT meeting_name FROM meetings WHERE meeting_id=?",
+                                             (request.meeting_id,)).fetchone()
+                except Exception as exc:
+                    raise HTTPException(status_code=503, detail="meeting metadata unavailable") from exc
+                if row is None:
+                    raise HTTPException(status_code=404, detail="meeting not found")
+                name = row["meeting_name"] if isinstance(row, dict) else row[0]
+                label = f"meeting_id={request.meeting_id}; meeting_name={name}"
+            graph = (graph_for(label) if scope is None else
+                     factory(service, client, scope_label=label, allowed_meeting_ids=scope))
+            return graph.invoke({"question": question, "meeting_id": request.meeting_id,
+                                 "retry_count": 0, "status": "running", "trace": []}, {"recursion_limit": 40})
+
+        try:
+            return _public_result(await asyncio.to_thread(invoke))
+        except HTTPException:
+            raise
+        except (TimeoutError, OSError) as exc:
+            logger.warning("agent service unavailable: %s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="agent service unavailable")
+        except Exception as exc:
+            logger.warning("agent request failed: %s", type(exc).__name__)
+            raise HTTPException(status_code=500, detail="agent request failed")
+
+    def store_or_503() -> TaskStore:
+        if app.state.processing_store is None:
+            raise HTTPException(status_code=503, detail="processing service is not configured")
+        return app.state.processing_store
+
+    def index_job(job, worker_id):
+        store = app.state.processing_store
+        task_id = job["task_id"]
+        guard = partial(store.index_lease, task_id, worker_id)
+        try:
+            with keep_lease(partial(store.renew_index, task_id, worker_id), INDEX_LEASE):
+                task = store.get_task(task_id)
+                payload = json.loads(Path(task["result_path"]).read_text(encoding="utf-8"))
+                segments = payload.get("segments", [])
+                normalized = [{"start_time": float(x["start"]), "end_time": float(x["end"]),
+                               "speaker_id": x.get("speaker_id") or "Unknown", "text": x["text"]}
+                              for x in segments if all(k in x for k in ("start", "end", "text"))]
+                indexed_minutes = payload.get("summary", "")
+                if payload.get("transcript"):
+                    indexed_minutes = (indexed_minutes + "\n\n" + payload["transcript"]).strip()
+                chunks = build_chunks(payload["meeting_id"], payload["meeting_id"], normalized,
+                                      minutes=indexed_minutes, max_chars=500, max_pause_seconds=3)
+                if isinstance(service, RagService):
+                    service.ingest_chunks(chunks, index_lease=guard)
+                else:
+                    with guard(complete=True):
+                        service.ingest_chunks(chunks)
+                        probe = payload.get("transcript", "")[:200] or payload.get("summary", "")[:200]
+                        if not service.search(probe, payload["meeting_id"], 1):
+                            raise RuntimeError("index verification returned no chunks")
+        except LeaseLost:
+            logger.info("index attempt lost its lease: %s", task_id)
+        except Exception as exc:
+            logger.warning("index job failed: %s", type(exc).__name__)
+            store.fail_index(task_id, worker_id, f"{type(exc).__name__}: {exc}")
+
+    async def index_pending_loop():
+        store = app.state.processing_store
+        while not index_stop.is_set():
+            worker_id = "api-indexer-" + str(uuid.uuid4())
+            try:
+                job = await asyncio.to_thread(store.claim_index, worker_id)
+                if job:
+                    await asyncio.to_thread(index_job, job, worker_id)
+                    continue
+            except Exception:
+                logger.exception("index queue unavailable")
+            try:
+                await asyncio.wait_for(index_stop.wait(), timeout=1)
+            except asyncio.TimeoutError:
+                pass
+
+    @app.on_event("startup")
+    async def start_index_loop():
+        if app.state.processing_store is not None and hasattr(service, "ingest_chunks"):
+            index_stop.clear()
+            app.state.index_loop = asyncio.create_task(index_pending_loop())
+
+    @app.on_event("shutdown")
+    async def stop_index_loop():
+        task = app.state.index_loop
+        if task:
+            index_stop.set()
+            await asyncio.gather(task, return_exceptions=True)
+
+    @app.post("/api/process/recordings")
+    def create_recording(meeting_id: str = Form(...)):
+        try:
+            return store_or_503().create_session(meeting_id.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @app.post("/api/process/recordings/{session_id}/parts")
+    async def upload_recording_part(session_id: str, sequence: int = Form(...), file: UploadFile = File(...)):
+        try:
+            if file.size is not None and file.size > RECORDING_PART_MAX_BYTES:
+                raise HTTPException(status_code=413, detail="recording part exceeds size limit")
+            data = await file.read(RECORDING_PART_MAX_BYTES + 1)
+            if len(data) > RECORDING_PART_MAX_BYTES:
+                raise HTTPException(status_code=413, detail="recording part exceeds size limit")
+            return await asyncio.to_thread(store_or_503().save_part, session_id, sequence, data,
+                                           Path(file.filename or ".webm").suffix)
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+
+    @app.post("/api/process/recordings/{session_id}/finalize")
+    async def finalize_recording(session_id: str, expected_parts: Optional[int] = Form(default=None)):
+        try:
+            task_id = await asyncio.to_thread(store_or_503().finalize_session, session_id,
+                                              expected_parts=expected_parts)
+            return {"task_id": task_id, "status": "queued"}
+        except (ValueError, KeyError, LeaseLost) as exc:
+            raise HTTPException(status_code=409, detail=str(exc))
+
+    @app.post("/api/process/upload")
+    async def upload_material(meeting_id: str = Form(...), file: UploadFile = File(...),
+                              idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key")):
+        try:
+            task_id = await asyncio.to_thread(store_or_503().submit_stream, meeting_id.strip(), file.filename or "upload.bin", file.file, idempotency_key=idempotency_key)
+            return {"task_id": task_id, "status": "queued"}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @app.get("/api/process/tasks")
+    async def task_page(meeting_id: str = Query(min_length=1, max_length=200),
+                        status: Optional[str] = Query(default=None),
+                        limit: int = Query(default=50, ge=1, le=100),
+                        cursor: Optional[str] = Query(default=None, max_length=4096)):
+        try:
+            return await asyncio.to_thread(store_or_503().list_tasks, meeting_id,
+                                           status=status, limit=limit, cursor=cursor)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @app.get("/api/process/tasks/{task_id}")
+    async def process_status(task_id: str):
+        store = store_or_503()
+        task = await asyncio.to_thread(store.get_task, task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="task not found")
+        task.pop("input_path", None); task.pop("worker_id", None); task.pop("lease_until", None)
+        _, task["index_status"] = await asyncio.to_thread(store.task_progress, task_id)
+        return task
+
+    @app.get("/api/process/tasks/{task_id}/result")
+    async def process_result(task_id: str):
+        task = store_or_503().get_task(task_id)
+        if not task:
+            raise HTTPException(status_code=404, detail="task not found")
+        if task["status"] == "failed":
+            raise HTTPException(status_code=409, detail=task.get("error") or "processing failed")
+        if task["status"] != "succeeded":
+            return {"task_id": task_id, "status": task["status"], "progress": task["progress"]}
+        payload = json.loads(Path(task["result_path"]).read_text(encoding="utf-8"))
+        _, index_status = await asyncio.to_thread(store_or_503().task_progress, task_id)
+        payload["index_status"] = index_status if index_status in {"ready", "failed"} else "pending"
+        return payload
+
+    @app.get("/api/process/tasks/{task_id}/events")
+    async def process_events(task_id: str, request: Request):
+        store = store_or_503()
+        if not await asyncio.to_thread(store.get_task, task_id):
+            raise HTTPException(status_code=404, detail="task not found")
+
+        async def events():
+            previous = None
+            token = getattr(request.state, "jwt_token", None)
+            next_auth_check = time.monotonic()
+            while not await request.is_disconnected():
+                if token and time.monotonic() >= next_auth_check:
+                    from .auth_api import TASK_STREAM_PERMISSIONS
+                    try:
+                        identity = await asyncio.to_thread(auth.authenticate, token)
+                    except Exception:
+                        logger.exception("SSE authorization could not be revalidated")
+                        identity = None
+                    if identity is None or not TASK_STREAM_PERMISSIONS <= identity[1]:
+                        yield 'event: auth-expired\ndata: {"code":"auth_expired"}\n\n'
+                        return
+                    next_auth_check = time.monotonic() + SSE_AUTH_INTERVAL
+                task, index_status = await asyncio.to_thread(store.task_progress, task_id)
+                if task is None:
+                    yield 'event: progress\ndata: {"status":"missing","done":true}\n\n'
+                    return
+                done = task["status"] == "failed" or (
+                    task["status"] == "succeeded" and index_status in {"ready", "failed"}
+                )
+                state = {key: task[key] for key in ("task_id", "status", "stage", "progress")}
+                state.update(index_status=index_status, done=done)
+                if state != previous:
+                    yield "event: progress\ndata: " + json.dumps(state, ensure_ascii=False) + "\n\n"
+                    previous = state
+                else:
+                    yield ": keepalive\n\n"
+                if done:
+                    return
+                await asyncio.sleep(1)
+
+        return StreamingResponse(events(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    return app
+
+
+_PAGE = """<!doctype html><meta charset='utf-8'><title>ConferenceAssistant Agent</title>
+<style>body{font:16px sans-serif;max-width:900px;margin:2rem auto}textarea{width:100%;height:6rem}button{padding:.6rem 1rem}pre{white-space:pre-wrap;background:#f5f5f5;padding:1rem}.busy{opacity:.6}</style>
+<h1>会议 Agent 问答</h1><label>会议<select id='meeting'><option value=''>全部会议</option></select></label>
+<section><h2>资料处理</h2><input id='meetingId' placeholder='会议 ID' value='new-meeting'><input id='upload' type='file' accept='.wav,.mp3,.m4a,.mp4,.webm,.txt,.md,.vtt,.srt'><button id='submitUpload'>上传并处理</button><button id='record'>开始录音</button><button id='stop' disabled>停止并处理</button><p id='processState'></p></section>
+<p><textarea id='question' placeholder='输入问题'></textarea></p><button id='ask'>提问</button><span id='state'></span><div id='out'></div>
+<script>
+const q=document.querySelector('#question'),m=document.querySelector('#meeting'),b=document.querySelector('#ask'),s=document.querySelector('#state'),o=document.querySelector('#out');
+const meetingId=document.querySelector('#meetingId'),upload=document.querySelector('#upload'),submitUpload=document.querySelector('#submitUpload'),record=document.querySelector('#record'),stop=document.querySelector('#stop'),processState=document.querySelector('#processState'); let recorder,recordingStream,sessionId,sequence=0,pendingUploads=[];
+async function pollTask(id){for(;;){const r=await fetch('/api/process/tasks/'+id);const x=await r.json();processState.textContent='任务 '+id+'：'+x.stage+' '+x.progress+'%';if(x.status==='succeeded'||x.status==='failed'){if(x.status==='succeeded')processState.textContent+='；处理完成，可在问答页选择会议';else processState.textContent+='；失败：'+(x.error||'unknown');return}await new Promise(resolve=>setTimeout(resolve,1000))}}
+submitUpload.onclick=async()=>{if(!upload.files[0]||!meetingId.value.trim())return;submitUpload.disabled=true;processState.textContent='上传中…';try{const fd=new FormData();fd.append('meeting_id',meetingId.value.trim());fd.append('file',upload.files[0]);const r=await fetch('/api/process/upload',{method:'POST',body:fd});const x=await r.json();if(!r.ok)throw Error(x.detail||'upload failed');pollTask(x.task_id)}catch(e){processState.textContent='失败：'+e.message}finally{submitUpload.disabled=false}};
+record.onclick=async()=>{try{if(!meetingId.value.trim())throw Error('请填写会议 ID');if(!window.isSecureContext&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1')throw Error('浏览器录音需要 HTTPS 安全上下文');if(!navigator.mediaDevices?.getUserMedia)throw Error('当前浏览器不支持麦克风采集');const choices=[['audio/webm;codecs=opus','webm'],['audio/webm','webm'],['audio/mp4','mp4']];const selected=choices.find(x=>MediaRecorder.isTypeSupported(x[0]));if(!selected)throw Error('浏览器没有支持的 WebM 或 MP4 录音格式');record.disabled=true;const r=await fetch('/api/process/recordings',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'meeting_id='+encodeURIComponent(meetingId.value.trim())});const x=await r.json();if(!r.ok)throw Error(x.detail);sessionId=x.session_id;sequence=0;pendingUploads=[];recordingStream=await navigator.mediaDevices.getUserMedia({audio:true});recorder=new MediaRecorder(recordingStream,{mimeType:selected[0]});recorder.ondataavailable=e=>{if(!e.data.size)return;const n=sequence++;const fd=new FormData();fd.append('sequence',String(n));fd.append('file',e.data,'part-'+n+'.'+selected[1]);const uploadPromise=Promise.all(pendingUploads).then(()=>fetch('/api/process/recordings/'+sessionId+'/parts',{method:'POST',body:fd})).then(async r=>{if(!r.ok)throw Error('片段 '+n+' 保存失败；录音不完整，不能提交');processState.textContent='服务端已保存片段 '+n});pendingUploads.push(uploadPromise)};recorder.start(5000);stop.disabled=false;processState.textContent='录音中（仅浏览器麦克风；片段按序保存）'}catch(e){recordingStream?.getTracks().forEach(t=>t.stop());record.disabled=false;let message=e.message;if(e.name==='NotAllowedError')message='麦克风权限被拒绝';else if(e.name==='NotFoundError'||e.name==='DevicesNotFoundError')message='未找到可用麦克风设备';else if(e.name==='NotSupportedError')message='浏览器不支持当前录音格式';processState.textContent='录音失败：'+message}};
+stop.onclick=async()=>{stop.disabled=true;const stopped=new Promise(resolve=>recorder.addEventListener('stop',resolve,{once:true}));recorder.stop();recordingStream?.getTracks().forEach(t=>t.stop());try{await stopped;await Promise.all(pendingUploads);const fd=new FormData();fd.append('expected_parts',String(sequence));const r=await fetch('/api/process/recordings/'+sessionId+'/finalize',{method:'POST',body:fd});const x=await r.json();if(!r.ok)throw Error(x.detail||'finalize failed');await pollTask(x.task_id)}catch(e){processState.textContent='结束失败：'+e.message}finally{record.disabled=false}};
+fetch('/api/agent/meetings').then(r=>r.ok?r.json():Promise.reject()).then(x=>(x.meetings||[]).forEach(v=>m.append(new Option(v.meeting_name+' ('+v.meeting_id+')',v.meeting_id)))).catch(()=>{});
+fetch('/api/agent/mode').then(r=>r.json()).then(x=>{if(x.mock){const p=document.createElement('p');p.textContent='Mock 演示：使用模拟数据，未调用真实模型。普通问题=回答；包含 unknown/insufficient=证据不足拒答；包含 error=服务错误。';p.style.cssText='padding:1rem;background:#fff3cd;border:2px solid #c98b00;font-weight:bold';document.querySelector('h1').after(p)}}).catch(()=>{});
+function render(x){o.textContent='';const h=document.createElement('h2');h.textContent=x.status||'error';o.append(h);if(x.answer){const p=document.createElement('p');p.textContent=x.answer;o.append(p)}if(x.failure_reason){const p=document.createElement('p');p.textContent='原因：'+x.failure_reason;o.append(p)}(x.claims||[]).forEach(c=>{const p=document.createElement('p');p.textContent='主张：'+c.text+'；引用：'+(c.citation_chunk_id||'');o.append(p)});(x.sources||[]).forEach(d=>{const z=document.createElement('details'),sum=document.createElement('summary');sum.textContent=d.chunk_id||'来源';z.append(sum);const p=document.createElement('p');p.textContent='会议：'+(d.meeting_name||d.meeting_id||'')+'；时间：'+(d.start_time!=null&&d.end_time!=null?('chunk级时间范围：'+d.start_time+'–'+d.end_time+' 秒'):'无时间信息');z.append(p);const pre=document.createElement('pre');pre.textContent=d.content||'';z.append(pre);o.append(z)})}
+b.onclick=async()=>{if(!q.value.trim()||b.disabled)return;b.disabled=true;s.textContent=' 请求中…';o.textContent='';try{const r=await fetch('/api/agent/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q.value,meeting_id:m.value||null})});const x=await r.json();render(r.ok?x:{status:'error',failure_reason:x.detail||'service_error'})}catch(e){render({status:'error',failure_reason:'service_error'})}finally{b.disabled=false;s.textContent=''}};
+</script>"""
+
+
+__all__ = ["AgentAskRequest", "create_agent_app", "_public_result"]

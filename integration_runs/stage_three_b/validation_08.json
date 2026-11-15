@@ -1,0 +1,252 @@
+{
+  "started_at": "2026-10-18T13:58:50.588984+00:00",
+  "command": [
+    "C:\\Users\\James\\AppData\\Local\\Programs\\Python\\Python39\\python.exe",
+    "integration_runs/stage_three_b/run_validation_08.py"
+  ],
+  "credential_configured": true,
+  "credential_loading": "existing python-dotenv; explicit .env load; override=False",
+  "execution_path": "compiled LangGraph using existing build_real_graph",
+  "protected_before": {
+    ".rag-data/chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/data_level0.bin": "5f749b26d599f164800e9b7c7629cb47a488654ee9f8ece6306ebac396164624",
+    ".rag-data/chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/header.bin": "5c8a407226e15554f8aa5e2dc70831bc8e464bd1433ac370e1dc9bef7e839d5a",
+    ".rag-data/chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/length.bin": "60f22f86f39c592535726f5213e2cf4b84d6bf44ac36b53c7bdba22b43272948",
+    ".rag-data/chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/link_lists.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    ".rag-data/chroma/chroma.sqlite3": "aafeb21f755c7677246db175f5715db40317407140eae62fa0aa88fc6b48d600",
+    ".rag-data/chunks.sqlite3": "0963e746f48c728ec315727591bcc747c86b66a0c7e986b2322211d375123ef2",
+    ".rag-real/chroma/6657e02e-bde3-461b-9e41-57918759f1f9/data_level0.bin": "b1fda39203ad3fcf0dce98bda8052965b0d30478a5bead00933faa25e5b6f5fd",
+    ".rag-real/chroma/6657e02e-bde3-461b-9e41-57918759f1f9/header.bin": "5c8a407226e15554f8aa5e2dc70831bc8e464bd1433ac370e1dc9bef7e839d5a",
+    ".rag-real/chroma/6657e02e-bde3-461b-9e41-57918759f1f9/length.bin": "25eafa5100cadd3c6d6dbd6b59934988b1b4cb9ff22f6f4a5d0ba139bfce8c18",
+    ".rag-real/chroma/6657e02e-bde3-461b-9e41-57918759f1f9/link_lists.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    ".rag-real/chroma/chroma.sqlite3": "f40c0c87c4848c84bad0df75262fad8e5e34ee0a45c33229a406d222e468d5fe",
+    ".rag-real/chunks.sqlite3": "c800ae5b969d1e837153ffecdc843932b86cbf51190baa8f5929ef400a74e6a1",
+    "annotations/stage_two_v1/questions.ai_proposed.jsonl": "8d51228ecb314f2e8e847ca26d90dfcb6a57083fbef09ac1dc1f8a61755bdda7",
+    "annotations/stage_two_v1/questions.draft.jsonl": "1e2b1da0ef98aefdb878e208849cb30706fee7b89aee1f4511964afe86372264",
+    "eval_data/stage_two_v1/chunks.jsonl": "0d7848c1c87de95b183806fd3e7041024e7c9796e38815ab34ba77277afa66aa",
+    "eval_data/stage_two_v1/manifest.json": "e5620d38fb1d47c74a94a27556fe1137b4fc3958148cc000c18e6c04d55a2aa8",
+    "tests/rag/fixtures/first_citation_mismatch.json": "9ede7fb6e3548463982184014689e9c09fb0c582348c21fa0b1482edc1569419"
+  },
+  "cases": [
+    {
+      "question_id": "Q07",
+      "question": "该转录 chunk 中标记为 Speaker_1 的文本是什么，chunk 的时间范围是多少？",
+      "meeting_id": "real-arbitration-excerpt",
+      "expected_behavior": "answer",
+      "expected_chunk_ids": [
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "expected_annotation_status": "reviewed",
+      "human_outcome_review": "pending",
+      "ai_review": "not human acceptance",
+      "status": "answered",
+      "retrieved": [
+        {
+          "chunk_id": "87e7dbaff7a0153c142fec2a8cc104a3259ac4a47ef8acf7974b39657b3d0872",
+          "meeting_id": "real-arbitration-excerpt",
+          "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+          "content": "不知道刚才他开群里回了个信\n这个是我们段校长\n他是业务比较精通的\n我这来的晚属于门外汉\n他们都是我们书记员",
+          "source_type": "transcript",
+          "chunk_index": 1,
+          "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+          "speaker_id": "Speaker_0",
+          "start_time": 30.0,
+          "end_time": 57.94,
+          "score": 0.6403133273124695,
+          "score_type": "cosine_distance",
+          "retrieval_method": "vector"
+        },
+        {
+          "chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "meeting_id": "real-arbitration-excerpt",
+          "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+          "content": "中央电视台的新闻联播",
+          "source_type": "transcript",
+          "chunk_index": 0,
+          "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+          "speaker_id": "Speaker_1",
+          "start_time": 0.0,
+          "end_time": 11.0,
+          "score": 0.7481030225753784,
+          "score_type": "cosine_distance",
+          "retrieval_method": "vector"
+        },
+        {
+          "chunk_id": "8ccd31dff1ab6cbbf1d920837f006eeaa330ab7132734050c5227e21bbcd336a",
+          "meeting_id": "real-arbitration-excerpt",
+          "meeting_name": "河北人设仲裁需求会：真实音频开头片段",
+          "content": "好",
+          "source_type": "transcript",
+          "chunk_index": 2,
+          "source_version": "eae003601756e139d5ed710ee25aa47bf415e60f58439cd5952c1efc45220a79",
+          "speaker_id": "Unknown",
+          "start_time": 57.94,
+          "end_time": 59.94,
+          "score": 0.7527766227722168,
+          "score_type": "cosine_distance",
+          "retrieval_method": "vector"
+        }
+      ],
+      "actual_answer": "标记为 Speaker_1 的文本是“中央电视台的新闻联播”。 [72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65]\n该 chunk 的时间范围是 0.0 至 11.0 秒。 [72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65]",
+      "citations": [
+        "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+      ],
+      "citation_checks": [
+        {
+          "citation": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "resolved_chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "id_valid": true
+        },
+        {
+          "citation": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "resolved_chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "id_valid": true,
+          "semantic_support": true,
+          "claim": "标记为 Speaker_1 的文本是“中央电视台的新闻联播”。"
+        },
+        {
+          "citation": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "resolved_chunk_id": "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65",
+          "id_valid": true,
+          "semantic_support": true,
+          "claim": "该 chunk 的时间范围是 0.0 至 11.0 秒。"
+        }
+      ],
+      "evidence_sufficient": true,
+      "evidence_reason": "资料中 chunk_index=0 明确标记 speaker_id=Speaker_1，其文本为“中央电视台的新闻联播”，chunk_time_seconds 为 0.0..11.0，足以回答。",
+      "retry_count": 0,
+      "trace": [
+        {
+          "node": "retrieve",
+          "top_k": 3,
+          "meeting_id": "real-arbitration-excerpt"
+        },
+        {
+          "node": "evidence_check",
+          "sufficient": true,
+          "reason": "资料中 chunk_index=0 明确标记 speaker_id=Speaker_1，其文本为“中央电视台的新闻联播”，chunk_time_seconds 为 0.0..11.0，足以回答。"
+        },
+        {
+          "node": "generate",
+          "citation_count": 1
+        },
+        {
+          "node": "citation_check",
+          "passed": true,
+          "id_valid": true,
+          "semantic_support_known": true
+        }
+      ],
+      "model_calls": [
+        {
+          "node": "evidence_check",
+          "started_at": "2026-10-18T13:58:55.919182+00:00",
+          "status": "completed",
+          "response": {
+            "sufficient": true,
+            "reason": "资料中 chunk_index=0 明确标记 speaker_id=Speaker_1，其文本为“中央电视台的新闻联播”，chunk_time_seconds 为 0.0..11.0，足以回答。",
+            "retryable": false
+          },
+          "finished_at": "2026-10-18T13:59:01.353849+00:00"
+        },
+        {
+          "node": "generate",
+          "started_at": "2026-10-18T13:59:01.355159+00:00",
+          "status": "completed",
+          "response": {
+            "answer": "标记为 Speaker_1 的文本是“中央电视台的新闻联播”，该 chunk 的时间范围是 0.0 至 11.0 秒。",
+            "claims": [
+              {
+                "text": "标记为 Speaker_1 的文本是“中央电视台的新闻联播”。",
+                "citations": [
+                  "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+                ]
+              },
+              {
+                "text": "该 chunk 的时间范围是 0.0 至 11.0 秒。",
+                "citations": [
+                  "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+                ]
+              }
+            ]
+          },
+          "finished_at": "2026-10-18T13:59:06.867517+00:00"
+        },
+        {
+          "node": "semantic_check",
+          "started_at": "2026-10-18T13:59:06.867517+00:00",
+          "status": "completed",
+          "response": {
+            "supported": true
+          },
+          "finished_at": "2026-10-18T13:59:12.185211+00:00"
+        },
+        {
+          "node": "semantic_check",
+          "started_at": "2026-10-18T13:59:12.185715+00:00",
+          "status": "completed",
+          "response": {
+            "supported": true
+          },
+          "finished_at": "2026-10-18T13:59:17.517927+00:00"
+        }
+      ],
+      "production_index_source": ".rag-real",
+      "temporary_production_copy": "C:\\Users\\James\\AppData\\Local\\Temp\\conference-stage-three-b-ui8mtl6h\\.rag-real",
+      "failure_reason": null,
+      "retrieval_error": null,
+      "generation_error": null,
+      "claims": [
+        {
+          "text": "标记为 Speaker_1 的文本是“中央电视台的新闻联播”。",
+          "citations": [
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ]
+        },
+        {
+          "text": "该 chunk 的时间范围是 0.0 至 11.0 秒。",
+          "citations": [
+            "72209e7fd57cc55ee0b4b44ec55f78163d1a134b59a803f546d4c89cc529ca65"
+          ]
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Minutes independent meeting identities unverified; not a second trusted meeting or cross-meeting generalization.",
+    "Model verdicts and AI-assisted review are not human acceptance.",
+    "Chunk times are not speech duration or word alignment. Q10 refusal scope is frozen excerpts only."
+  ],
+  "model": {
+    "name": "deepseek-chat",
+    "temperature": 0,
+    "timeout_seconds": 60
+  },
+  "code_sha256": {
+    "meeting_rag/agent.py": "0f5030d40f4dc281c5415917693e98f0bb342e452255732379c75dec59488146",
+    "meeting_rag/real_agent.py": "26d39bfb8cd2e5b6b46212fabf2070ac1cdafb813fe40d7b83fa4347c6645685",
+    "integration_runs/stage_three_b/run_validation_08.py": "603181505a9d7a2dc0b848e516724f5de7f5bb558d838744b49097b91ccbd481"
+  },
+  "single_evidence_gate_completed": true,
+  "protected_after": {
+    ".rag-data/chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/data_level0.bin": "5f749b26d599f164800e9b7c7629cb47a488654ee9f8ece6306ebac396164624",
+    ".rag-data/chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/header.bin": "5c8a407226e15554f8aa5e2dc70831bc8e464bd1433ac370e1dc9bef7e839d5a",
+    ".rag-data/chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/length.bin": "60f22f86f39c592535726f5213e2cf4b84d6bf44ac36b53c7bdba22b43272948",
+    ".rag-data/chroma/abd704f6-f0e9-4420-a341-80133b8bfebe/link_lists.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    ".rag-data/chroma/chroma.sqlite3": "aafeb21f755c7677246db175f5715db40317407140eae62fa0aa88fc6b48d600",
+    ".rag-data/chunks.sqlite3": "0963e746f48c728ec315727591bcc747c86b66a0c7e986b2322211d375123ef2",
+    ".rag-real/chroma/6657e02e-bde3-461b-9e41-57918759f1f9/data_level0.bin": "b1fda39203ad3fcf0dce98bda8052965b0d30478a5bead00933faa25e5b6f5fd",
+    ".rag-real/chroma/6657e02e-bde3-461b-9e41-57918759f1f9/header.bin": "5c8a407226e15554f8aa5e2dc70831bc8e464bd1433ac370e1dc9bef7e839d5a",
+    ".rag-real/chroma/6657e02e-bde3-461b-9e41-57918759f1f9/length.bin": "25eafa5100cadd3c6d6dbd6b59934988b1b4cb9ff22f6f4a5d0ba139bfce8c18",
+    ".rag-real/chroma/6657e02e-bde3-461b-9e41-57918759f1f9/link_lists.bin": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    ".rag-real/chroma/chroma.sqlite3": "f40c0c87c4848c84bad0df75262fad8e5e34ee0a45c33229a406d222e468d5fe",
+    ".rag-real/chunks.sqlite3": "c800ae5b969d1e837153ffecdc843932b86cbf51190baa8f5929ef400a74e6a1",
+    "annotations/stage_two_v1/questions.ai_proposed.jsonl": "8d51228ecb314f2e8e847ca26d90dfcb6a57083fbef09ac1dc1f8a61755bdda7",
+    "annotations/stage_two_v1/questions.draft.jsonl": "1e2b1da0ef98aefdb878e208849cb30706fee7b89aee1f4511964afe86372264",
+    "eval_data/stage_two_v1/chunks.jsonl": "0d7848c1c87de95b183806fd3e7041024e7c9796e38815ab34ba77277afa66aa",
+    "eval_data/stage_two_v1/manifest.json": "e5620d38fb1d47c74a94a27556fe1137b4fc3958148cc000c18e6c04d55a2aa8",
+    "tests/rag/fixtures/first_citation_mismatch.json": "9ede7fb6e3548463982184014689e9c09fb0c582348c21fa0b1482edc1569419"
+  },
+  "protected_unchanged": true,
+  "updated_at": "2026-10-18T13:59:17.533933+00:00",
+  "finished_at": "2026-10-18T13:59:17.528931+00:00"
+}

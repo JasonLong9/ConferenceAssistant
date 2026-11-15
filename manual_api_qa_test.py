@@ -13,8 +13,9 @@ from datetime import datetime
 def create_manual_sessions_and_test():
     """手动创建会话并测试问答"""
     
-    # 设置环境变量
-    os.environ["DEEPSEEK_API_KEY"] = "REDACTED_CREDENTIAL"
+    # 从运行环境读取 API Key
+    if not os.getenv("DEEPSEEK_API_KEY"):
+        raise RuntimeError("Set DEEPSEEK_API_KEY before running this script.")
     
     # 导入会话管理器
     from meeting_chat import meeting_chat_manager

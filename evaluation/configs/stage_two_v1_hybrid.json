@@ -1,0 +1,10 @@
+{
+  "corpus_dir": "eval_data/stage_two_v1",
+  "questions": "annotations/stage_two_v1/questions.ai_proposed.jsonl",
+  "vector_index_fingerprint": "9db7ba4b496a364cd593d365fbea356d25b67282d7be3badad22a8703ea95852",
+  "bm25_index_fingerprint": "521bcde8ba205cc7d39d25f116e62a72d666445b8d2ba4fb59af0e0ebf4cdf00",
+  "rrf_k": 60,
+  "candidate_depth": 5,
+  "final_k": [1, 2, 3, 5],
+  "ranking": ["rrf_score_descending", "chunk_id_ascending"]
+}

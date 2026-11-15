@@ -1,0 +1,4 @@
+# Optional Stage 3 A dependency; production RAG requirements remain unchanged.
+-r requirements-rag.txt
+langgraph==0.2.53
+python-multipart

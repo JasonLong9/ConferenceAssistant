@@ -92,6 +92,7 @@ def simple_qa_test():
         return None
 
 if __name__ == "__main__":
-    # 设置环境变量
-    os.environ["DEEPSEEK_API_KEY"] = "REDACTED_CREDENTIAL"
+    # 从运行环境读取 API Key
+    if not os.getenv("DEEPSEEK_API_KEY"):
+        raise RuntimeError("Set DEEPSEEK_API_KEY before running this script.")
     simple_qa_test()
