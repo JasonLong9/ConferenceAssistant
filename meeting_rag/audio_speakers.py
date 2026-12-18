@@ -5,12 +5,13 @@ import math
 import os
 import re
 import subprocess
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from .media import PermanentProcessingError, media_tool
 
-ASR_VERSION = "whisper-beam3-batched-v2"
-GAP_RECOVERY_VERSION = "sensevoice-voiced-gaps-v1"
+ASR_VERSION = "whisper-beam3-batched-v3"
+GAP_RECOVERY_VERSION = "sensevoice-voiced-gaps-v2"
 SAMPLE_RATE = 16000
 
 
@@ -31,6 +32,95 @@ def suspicious_transcript(segments):
                if segment.avg_logprob < -1.2 or segment.compression_ratio > 2.4)
     total = sum(segment.end - segment.start for segment in segments)
     return total > 0 and poor > 0.18 * total
+
+
+def normalized_speech(text):
+    return re.sub(r"[^\w]", "", text.casefold())
+
+
+def recheck_uncertain_rows(samples, rows, recognize, verify):
+    """Repair sparse or low-confidence spans only when independent decoders agree."""
+    result = []
+    for row in rows:
+        original = normalized_speech(row["text"])
+        duration = row["end"] - row["start"]
+        sparse = duration >= 4 and len(original) / duration < 0.8
+        if not 1 <= duration <= 20 or not (sparse or row.get("_confidence", 1) < 0.45):
+            result.append(row)
+            continue
+        start = max(0, math.floor(row["start"] * SAMPLE_RATE))
+        end = min(len(samples), math.ceil(row["end"] * SAMPLE_RATE))
+        try:
+            independent = recognize(samples[start:end]).strip()
+            candidate = normalized_speech(independent)
+            if not candidate or candidate == original or suspicious_text(independent):
+                result.append(row)
+                continue
+            alternate = verify(samples[start:end], independent).strip()
+            alternative = normalized_speech(alternate)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Uncertain speech recheck unavailable (%s)", type(exc).__name__)
+            result.append(row)
+            continue
+        # A near-empty long span may have lost an entire sentence. Require two richer
+        # readings of that same audio; ordinary word corrections require exact agreement.
+        same = candidate == alternative
+        richer = (sparse and min(len(candidate), len(alternative)) >= max(4, len(original) + 3)
+                  and SequenceMatcher(None, candidate, alternative, autojunk=False).ratio() >= 0.75)
+        ordinary = not sparse and same and len(alternative) >= 0.75 * len(original)
+        if (ordinary or richer) and alternative and alternative != original and not suspicious_text(alternate):
+            result.append(dict(row, text=alternate, asr_original_text=row["text"]))
+        else:
+            result.append(row)
+    return result
+
+
+def recover_short_gaps(path, rows, recognize, verify, *, duration=None):
+    """Recover missed brief responses only after VAD and agreement between two decoders."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    options = VadOptions(min_speech_duration_ms=200, min_silence_duration_ms=200, speech_pad_ms=100)
+    covered_until = 0.0
+    gaps = []
+    for row in sorted(rows, key=lambda item: item["start"]):
+        if not row["text"].strip():
+            continue
+        gap = row["start"] - covered_until
+        if 1.5 <= gap < 8:
+            gaps.append((covered_until, row["start"]))
+        covered_until = max(covered_until, row["end"])
+    if duration is not None and 1.5 <= duration - covered_until < 8:
+        gaps.append((covered_until, duration))
+
+    additions = []
+    for gap_start, gap_end in gaps:
+        try:
+            samples = decode(path, gap_start, gap_end)
+            spans = get_speech_timestamps(samples, options)
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Short speech window unavailable (%s)", type(exc).__name__)
+            continue
+        for span in spans:
+            left, right = span["start"], span["end"]
+            if right - left < 0.4 * SAMPLE_RATE:
+                continue
+            try:
+                text = recognize(samples[left:right]).strip()
+                normalized = normalized_speech(text)
+                if (not normalized or (len(normalized) < 2 and normalized not in "好行对對是嗯")
+                        or suspicious_text(text)):
+                    continue
+                alternative = verify(samples[left:right], text).strip()
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Short speech recheck unavailable (%s)", type(exc).__name__)
+                continue
+            if normalized != normalized_speech(alternative):
+                continue
+            additions.append({"start": gap_start + left / SAMPLE_RATE,
+                              "end": min(gap_end, gap_start + right / SAMPLE_RATE),
+                              "text": text, "recovered_from_gap": True, "short_gap_recovery": True,
+                              "speaker_id": "Unknown"})
+    return sorted([*rows, *additions], key=lambda row: (row["start"], row["end"]))
 
 
 def gap_recovery_paths():
@@ -202,10 +292,20 @@ class WhisperTranscriber:
             rows = self._transcribe(samples)
         if self.gap_recovery:
             try:
+                rows = recheck_uncertain_rows(samples, rows, self.gap_recovery.recognize, self.verify_audio)
                 return self.gap_recovery(samples, rows)
             except Exception as exc:
                 logging.getLogger(__name__).warning("Speech gap recovery unavailable (%s)", type(exc).__name__)
         return rows
+
+    def verify_audio(self, samples, candidate):
+        """Decode the exact audio span again without dropping speech through VAD."""
+        chinese = sum("\u4e00" <= char <= "\u9fff" for char in candidate)
+        language = "zh" if chinese > len(normalized_speech(candidate)) / 2 else None
+        segments, _ = self.model.transcribe(samples, beam_size=3, temperature=0, vad_filter=False,
+                                            word_timestamps=False, language=language,
+                                            condition_on_previous_text=False)
+        return "".join(segment.text for segment in segments).strip()
 
     def _transcribe(self, samples):
         options = dict(beam_size=3, temperature=0, vad_filter=True, word_timestamps=True,
@@ -239,13 +339,15 @@ class WhisperTranscriber:
             if group:
                 rows.append(self._span(group))
             elif not words:
-                rows.append({"start": segment.start, "end": segment.end, "text": segment.text.strip()})
+                rows.append({"start": segment.start, "end": segment.end, "text": segment.text.strip(),
+                             "_confidence": math.exp(min(0, segment.avg_logprob))})
         return rows
 
     @staticmethod
     def _span(words):
         return {"start": words[0].start, "end": words[-1].end,
-                "text": "".join(word.word for word in words).strip()}
+                "text": "".join(word.word for word in words).strip(),
+                "_confidence": sum(word.probability for word in words) / len(words)}
 
 
 def speaker_model_path():

@@ -18,6 +18,51 @@ from meeting_rag.agent_api import create_agent_app
 
 
 class AudioGapRecoveryTests(unittest.TestCase):
+    def test_contextual_review_selects_only_literal_audio_term_alternatives(self):
+        from unittest.mock import Mock
+        from meeting_rag.asr_review import review_contextual_terms, term_alternatives
+
+        rows = [{"start": 1, "end": 5, "text": "市场部发放调查文件并收集反馈。"}]
+        client = Mock()
+        client.complete_json.return_value = {"选择": [1, 99]}
+        with patch("meeting_rag.asr_review.decode", return_value=None):
+            reviewed = review_contextual_terms("meeting.wav", rows, lambda _: "市场部发放调查问卷并收集反馈。", client)
+        self.assertEqual(reviewed[0]["text"], "市场部发放调查问卷并收集反馈。")
+        self.assertEqual(reviewed[0]["asr_original_text"], rows[0]["text"])
+        self.assertEqual(term_alternatives("会议明确不同意此方案", "会议明确很同意此方案"), [])
+        self.assertEqual(term_alternatives("会议确定第三项指标", "会议确定第二项指标"), [])
+
+    def test_sparse_speech_requires_agreeing_richer_transcriptions(self):
+        import numpy as np
+        from meeting_rag.audio_speakers import recheck_uncertain_rows
+
+        rows = [{"start": 0, "end": 8, "text": "衣"},
+                {"start": 8, "end": 10, "text": "质量达标", "_confidence": 0.9}]
+        samples = np.zeros(10 * 16000)
+        result = recheck_uncertain_rows(samples, rows, lambda _: "我们要加强产品质量检查",
+                                        lambda audio, proposal: "我们要加强产品质量检查。")
+        self.assertEqual(result[0]["text"], "我们要加强产品质量检查。")
+        self.assertEqual(result[0]["asr_original_text"], "衣")
+        self.assertEqual(result[1], rows[1])
+        self.assertEqual(recheck_uncertain_rows(samples, rows, lambda _: "另一个说法",
+                                               lambda audio, proposal: "无法确定"), rows)
+
+    def test_short_gaps_require_voiced_audio_and_decoder_agreement(self):
+        import numpy as np
+        from meeting_rag.audio_speakers import recover_short_gaps
+
+        rows = [{"start": 0, "end": 3, "text": "请各组准备"},
+                {"start": 5, "end": 7, "text": "下一项"}]
+        with patch("meeting_rag.audio_speakers.decode", return_value=np.zeros(2 * 16000)), \
+                patch("faster_whisper.vad.get_speech_timestamps", return_value=[{"start": 8000, "end": 16000}]):
+            result = recover_short_gaps("meeting.wav", rows, lambda _: "好。", lambda audio, text: "好")
+            self.assertEqual(result[1]["text"], "好。")
+            self.assertEqual((result[1]["start"], result[1]["end"]), (3.5, 4))
+            self.assertTrue(result[1]["short_gap_recovery"])
+            self.assertEqual(recover_short_gaps("meeting.wav", rows, lambda _: "好", lambda audio, text: "不"), rows)
+            with_tail = recover_short_gaps("meeting.wav", rows, lambda _: "好", lambda audio, text: "好", duration=9)
+            self.assertEqual((with_tail[-1]["start"], with_tail[-1]["end"]), (7.5, 8))
+
     def test_chunk_boundary_rechecks_only_audio_not_covered_by_original_rows(self):
         import numpy as np
         from meeting_rag.audio_speakers import reconcile_gap_rows

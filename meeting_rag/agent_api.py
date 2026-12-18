@@ -308,6 +308,13 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             payload = json.loads(path.read_text(encoding="utf-8"))
             if payload.get("summary_kind") == "ai":
                 notes = payload["minutes"]
+                if section in ("决定", "待办") and not notes.get(section):
+                    # Older minutes may have omitted this section. Review the complete
+                    # authorized transcript once instead of relying on a few search hits.
+                    with minutes_locks[hash(path) % len(minutes_locks)]:
+                        recovered = recover_overview(path, path.stat().st_mtime_ns)
+                    if recovered.get(section):
+                        notes = recovered
             else:
                 with minutes_locks[hash(path) % len(minutes_locks)]:
                     notes = recover_overview(path, path.stat().st_mtime_ns)

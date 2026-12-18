@@ -141,6 +141,21 @@ class AgentWorkflowTests(unittest.TestCase):
         self.assertEqual(result["status"], "abstained")
         self.assertEqual(result["failure_reason"], "invalid_or_missing_citation_support")
 
+    def test_supported_claim_is_preserved_when_another_claim_is_rejected(self):
+        def generate(question, docs):
+            return {"answer": "完善法规 [c2]\n未获证实的预算 [c1]", "claims": [
+                {"text": "完善法规", "citations": ["c2"]},
+                {"text": "未获证实的预算", "citations": ["c1"]}]}
+
+        workflow = QAWorkflow(self.retriever, generate, self.checker,
+                              semantic_checker=lambda q, claim, doc: doc["chunk_id"] == "c2", initial_top_k=2)
+        result = workflow.run("行动和预算是什么？", "m1")
+        self.assertEqual(result["status"], "answered")
+        self.assertIn("完善法规 [c2]", result["answer"])
+        self.assertNotIn("未获证实的预算", result["answer"])
+        self.assertEqual(result["citations"], ["c2"])
+        self.assertTrue(all(check["semantic_support"] is True for check in result["citation_checks"]))
+
     def test_unknown_name_is_not_invented(self):
         def generate(question, docs):
             return {"answer": "当前片段没有完整姓名。[c3]", "claims": [{"text": "当前片段没有完整姓名", "citations": ["c3"], "semantic_support": True}]}

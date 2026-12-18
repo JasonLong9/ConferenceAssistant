@@ -690,16 +690,28 @@ class MaterialProcessor:
                                          "segment_id": sid, "speaker_id": sid + ":" + str(row.get("speaker_id", "Unknown"))})
                     if row.get("recovered_from_gap"):
                         segment_rows[-1]["recovered_from_gap"] = True
+                    if row.get("asr_original_text") is not None:
+                        segment_rows[-1]["asr_original_text"] = row["asr_original_text"]
                 checkpoint["completed"][sid] = segment_rows
                 progress = 25 + int(35 * len(checkpoint["completed"]) / max(1, len(plan)))
                 self.store.update(task_id, stage="transcribing", progress=progress, checkpoint=checkpoint, worker_id=task.get("worker_id"))
                 if not self.segmenter:
                     clip.unlink(missing_ok=True)
             segments = [row for item in plan for row in checkpoint["completed"].get(item["segment_id"], [])]
-            if config.get("gap_recovery") and any(row.get("recovered_from_gap") for row in segments):
-                from .audio_speakers import reconcile_gap_rows
+            if config.get("gap_recovery"):
+                from .audio_speakers import reconcile_gap_rows, recover_short_gaps
                 self.prepare_audio()
-                segments = reconcile_gap_rows(source, segments, self.transcriber.gap_recovery.recognize)
+                recognize = self.transcriber.gap_recovery.recognize
+                if any(row.get("recovered_from_gap") for row in segments):
+                    segments = reconcile_gap_rows(source, segments, recognize)
+                segments = recover_short_gaps(source, segments, recognize, self.transcriber.verify_audio,
+                                              duration=plan[-1]["end"])
+                if self.minutes_client is not None:
+                    from .asr_review import review_contextual_terms
+                    try:
+                        segments = review_contextual_terms(source, segments, recognize, self.minutes_client)
+                    except Exception as exc:
+                        logger.warning("Contextual term review unavailable (%s)", type(exc).__name__)
             if config.get("speaker_model"):
                 from .audio_speakers import SpeakerClusterer
                 self.store.update(task_id, stage="identifying_speakers", progress=61,

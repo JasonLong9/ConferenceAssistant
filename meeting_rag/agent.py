@@ -22,6 +22,7 @@ class AgentState(TypedDict, total=False):
     top_k: int
     retrieval_results: List[Dict[str, Any]]
     evidence_sufficient: bool
+    evidence_partial: bool
     evidence_reason: str
     retryable: bool
     semantic_support: Dict[str, Optional[bool]]
@@ -79,7 +80,7 @@ class QAWorkflow:
         previous = state.get("retrieval_results", [])
         state.update(answer="", citations=[], citation_checks=[], _claims=[],
                      _citation_passed=False, semantic_support={}, generation_error=None,
-                     failure_reason=None, evidence_sufficient=False)
+                     failure_reason=None, evidence_sufficient=False, evidence_partial=False)
         attempt_k = self.initial_top_k * (state.get("retry_count", 0) + 1)
         _trace(state, "retrieve", top_k=attempt_k, meeting_id=state.get("meeting_id"))
         try:
@@ -121,6 +122,7 @@ class QAWorkflow:
                     retryable = True
                 elif isinstance(verdict, dict):
                     sufficient = verdict.get("sufficient", False)
+                    state["evidence_partial"] = verdict.get("partial") is True
                     reason = verdict.get("reason", "checked_by_injected_checker")
                     support = verdict.get("semantic_support", {})
                     retryable = bool(verdict.get("retryable", True))
@@ -179,6 +181,8 @@ class QAWorkflow:
             all_valid = all_valid and valid
         claims = state.get("_claims", [])
         claim_support_known = True
+        supported_claims = []
+        supported_checks = []
         if not claims:
             claim_support_known = False
         for claim in claims:
@@ -190,6 +194,7 @@ class QAWorkflow:
                 continue
             resolved_ids = [aliases.get(c, c) for c in claim_citations]
             valid_ids = [rid for rid in resolved_ids if rid in by_id]
+            claim_checks = []
             joint_semantic: Optional[bool] = None
             if len(valid_ids) > 1 and self.semantic_checker is not None and isinstance(claim, dict):
                 try:
@@ -212,13 +217,32 @@ class QAWorkflow:
                     except Exception as exc:
                         state["failure_reason"] = f"semantic_checker_error: {exc}"
                         semantic = None
-                checks.append({"citation": citation, "resolved_chunk_id": resolved if valid else None, "id_valid": valid, "semantic_support": semantic, "claim": claim.get("text") if isinstance(claim, dict) else None})
+                claim_checks.append({"citation": citation, "resolved_chunk_id": resolved if valid else None, "id_valid": valid, "semantic_support": semantic, "claim": claim.get("text") if isinstance(claim, dict) else None})
                 all_valid = all_valid and valid
                 if semantic is not True:
                     claim_support_known = False
+            checks.extend(claim_checks)
+            text = claim.get("text") if isinstance(claim, dict) else None
+            if (isinstance(text, str) and text.strip() and not _citation_ids(text)
+                    and claim_checks and all(check["id_valid"] and check["semantic_support"] is True
+                                             for check in claim_checks)):
+                supported_claims.append((text.strip(), list(dict.fromkeys(resolved_ids))))
+                supported_checks.extend(claim_checks)
         state["citation_checks"] = checks
         if all_valid and claim_support_known:
             state["failure_reason"] = None
+            if state.get("evidence_partial"):
+                state["answer"] += "\n其余内容暂缺少可核对的原文依据。"
+        elif supported_claims:
+            # A rejected claim must not suppress unrelated claims that were independently verified.
+            state["answer"] = "\n".join(text + " " + " ".join(f"[{cid}]" for cid in ids)
+                                         for text, ids in supported_claims)
+            state["answer"] += "\n其余内容暂缺少可核对的原文依据。"
+            state["citations"] = _citation_ids(state["answer"])
+            state["citation_checks"] = supported_checks
+            state["failure_reason"] = None
+            _trace(state, "citation_check", passed=True, partial=True, supported_claims=len(supported_claims))
+            return True
         elif str(state.get("failure_reason") or "").startswith("semantic_checker_error"):
             pass
         else:

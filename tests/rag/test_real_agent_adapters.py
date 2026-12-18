@@ -20,6 +20,12 @@ class FakeClient:
 
 
 class RealAdapterTests(unittest.TestCase):
+    def test_partial_evidence_allows_only_supported_portion_to_be_generated(self):
+        client = FakeClient([{"sufficient": False, "partial": True, "reason": "one part supported", "retryable": False}])
+        check, _, _ = make_real_adapters(client)
+        result = check("调查与渠道是什么", [{"chunk_id": "a", "content": "发放调查问卷"}])
+        self.assertTrue(result["sufficient"])
+        self.assertTrue(result["partial"])
     def test_zhipu_flash_does_not_reuse_other_cloud_keys(self):
         env = {"CONFERENCE_MODEL_MODE": "zhipu", "ZHIPU_API_KEY": "test-zhipu",
                "SILICONFLOW_API_KEY": "unused", "DEEPSEEK_API_KEY": "unused"}

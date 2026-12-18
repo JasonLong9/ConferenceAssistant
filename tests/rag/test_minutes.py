@@ -17,6 +17,31 @@ class BatchMinutesTests(unittest.TestCase):
         self.assertEqual(_extract_batch(client, [(1, "谢谢大家")]), ([], False))
         client.complete_json.assert_called_once()
 
+    def test_short_audio_still_receives_an_independent_resolution_review(self):
+        client = Mock()
+        client.complete_json.side_effect = [
+            {"要点": [{"内容": "讨论发布安排", "依据": [1]}], "决定": [], "待办": []},
+            {"要点": [], "决定": [], "待办": [{"内容": "业务组提交材料", "依据": [2]}]},
+            {"核对": []},
+        ]
+        rows = [{"text": "讨论发布安排", "start": 0, "end": 2},
+                {"text": "请业务组提交材料", "start": 2, "end": 4}]
+        notes = generate(client, rows)
+        self.assertEqual(notes["待办"], [{"text": "业务组提交材料", "segments": [1]}])
+        self.assertEqual(client.complete_json.call_count, 3)
+
+    def test_similar_assignments_with_distinct_department_names_are_retained(self):
+        rows = [{"text": "市场部和设计部分别提交后期安排文档。", "start": 0, "end": 6}]
+        client = Mock()
+        client.complete_json.side_effect = [
+            {"要点": [], "决定": [], "待办": [{"内容": "市场部拟定后期安排文档并发送给主管。", "依据": [1]}]},
+            {"要点": [], "决定": [], "待办": [{"内容": "设计部拟定后期安排文档并发送给主管。", "依据": [1]}]},
+            {"核对": [{"候选编号": [1, 2], "类别": "待办", "内容": "市场部拟定后期安排文档并发送给主管。", "依据": [1]}]},
+        ]
+        notes = generate(client, rows)
+        self.assertEqual(len(notes["待办"]), 2)
+        self.assertTrue(any(item["text"].startswith("设计部") for item in notes["待办"]))
+
     def test_provider_content_alias_preserves_note_with_valid_reference(self):
         client = Mock()
         client.complete_json.return_value = {"要点": [], "决定": [], "待办": [
@@ -114,6 +139,13 @@ class BatchMinutesTests(unittest.TestCase):
         notes = {"要点": [{"text": "通过版本发布，并须提交报告", "segments": [0, 1]}]}
         self.assertEqual(overview_section("总结会议的核心内容"), "要点")
         self.assertEqual(overview_section("会议有哪些待办？"), "待办")
+        for question in ("会议决定接下来干什么", "接下来有什么工作要做", "这场会议接下来要做哪些事情？",
+                         "会后安排是什么", "下一步谁负责什么"):
+            self.assertEqual(overview_section(question), "待办")
+        self.assertEqual(overview_section("这次会议最后决定了什么？"), "决定")
+        self.assertEqual(overview_section("本次会议主要讨论了什么"), "要点")
+        self.assertIsNone(overview_section("会议决定采购六千吨远洋货轮了吗"))
+        self.assertIsNone(overview_section("市场部接下来要做什么"))
         self.assertIsNone(overview_section("总结会议上小王关于预算的建议"))
         state = overview_answer("m", rows, notes, "要点", "task")
         self.assertEqual(state["status"], "answered")
