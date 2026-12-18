@@ -39,10 +39,16 @@ def main():
     questions = [json.loads(x) for x in Path("annotations/stage_two_v1/questions.ai_proposed.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
     selected = [q for q in questions if q["id"] in ("Q01", "Q02", "Q04", "Q07", "Q08", "Q09", "Q10")]
     before = hashes()
+    from dotenv import load_dotenv
+    load_dotenv(Path(".env"))
+    try:
+        configured = DeepSeekJSON()
+    except RuntimeError:
+        configured = None
     record = {"started_at": datetime.now(timezone.utc).isoformat(), "execution_path": "compiled LangGraph when credentials and retrieval are available",
-              "credential_present": bool(os.getenv("DEEPSEEK_API_KEY")), "cases": [], "protected_before": before}
+              "credential_present": configured is not None, "cases": [], "protected_before": before}
     record["command"] = [sys.executable] + sys.argv
-    record["model"] = {"name": "deepseek-chat", "temperature": 0, "timeout_seconds": 60,
+    record["model"] = {"name": configured.model if configured else None, "temperature": 0, "timeout_seconds": configured.timeout if configured else None,
                        "calls_completed": 0 if not record["credential_present"] else None}
     record["code_sha256"] = {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in
         [Path("meeting_rag/agent.py"), Path("meeting_rag/real_agent.py"), Path(__file__)]}
@@ -77,9 +83,9 @@ def main():
                             docs = service.search(q["question"], q["meeting_id"], 3)
                             case["retrieved"] = docs
                             if not record["credential_present"]:
-                                case.update(status="blocked_llm", failure_reason="DEEPSEEK_API_KEY is not configured")
+                                case.update(status="blocked_llm", failure_reason="model credentials not configured")
                             else:
-                                graph = build_real_graph(service, DeepSeekJSON())
+                                graph = build_real_graph(service, configured)
                                 state = graph.invoke({"question": q["question"], "meeting_id": q["meeting_id"],
                                                       "retry_count": 0, "status": "running", "trace": []},
                                                      config={"recursion_limit": 40})

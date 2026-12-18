@@ -20,6 +20,76 @@ class FakeClient:
 
 
 class RealAdapterTests(unittest.TestCase):
+    def test_zhipu_flash_does_not_reuse_other_cloud_keys(self):
+        env = {"CONFERENCE_MODEL_MODE": "zhipu", "ZHIPU_API_KEY": "test-zhipu",
+               "SILICONFLOW_API_KEY": "unused", "DEEPSEEK_API_KEY": "unused"}
+        response = io.BytesIO(b'{"choices":[{"message":{"content":"{}"}}]}')
+        with patch.dict("os.environ", env, clear=True), patch("urllib.request.urlopen", return_value=response) as send:
+            client = DeepSeekJSON()
+            self.assertEqual(client.complete_json("test", "test"), {})
+            request = send.call_args.args[0]
+            self.assertEqual(request.full_url, "https://open.bigmodel.cn/api/paas/v4/chat/completions")
+            self.assertEqual(request.get_header("Authorization"), "Bearer test-zhipu")
+            data = json.loads(request.data)
+            self.assertEqual(data["model"], "glm-4.7-flash")
+            self.assertEqual(data["thinking"], {"type": "disabled"})
+            self.assertNotIn("enable_thinking", data)
+            with self.assertRaises(ValueError):
+                DeepSeekJSON(endpoint="https://unrelated.invalid")
+        del env["ZHIPU_API_KEY"]
+        with patch.dict("os.environ", env, clear=True), self.assertRaises(RuntimeError):
+            DeepSeekJSON()
+
+    def test_siliconflow_uses_exact_model_and_isolated_credentials(self):
+        env = {"CONFERENCE_MODEL_MODE": "siliconflow", "DEEPSEEK_API_KEY": "unused",
+               "CONFERENCE_MODEL_URL": "https://unrelated.invalid", "SILICONFLOW_API_KEY": "test-key"}
+        response = io.BytesIO(b'{"choices":[{"message":{"content":"{}"}}]}')
+        with patch.dict("os.environ", env, clear=True), patch("urllib.request.urlopen", return_value=response) as send:
+            client = DeepSeekJSON()
+            self.assertEqual(client.complete_json("test", "test"), {})
+            request = send.call_args.args[0]
+            self.assertEqual(request.full_url, "https://api.siliconflow.cn/v1/chat/completions")
+            self.assertEqual(request.get_header("Authorization"), "Bearer test-key")
+            data = json.loads(request.data)
+            self.assertEqual(data["model"], "Qwen/Qwen3.5-4B")
+            self.assertFalse(data["enable_thinking"])
+            self.assertEqual(data["response_format"]["type"], "json_object")
+            with self.assertRaises(ValueError):
+                DeepSeekJSON(endpoint="https://unrelated.invalid")
+        del env["SILICONFLOW_API_KEY"]
+        with patch.dict("os.environ", env, clear=True), self.assertRaises(RuntimeError):
+            DeepSeekJSON()
+
+    def test_xing_and_qwen_share_transport_but_select_different_models(self):
+        from meeting_rag.real_agent import ChatClient
+
+        environment = {"CONFERENCE_MODEL_MODE": "xing", "SILICONFLOW_API_KEY": "test-key"}
+        response = io.BytesIO(b'{"choices":[{"message":{"content":"{}"}}]}')
+        with patch.dict("os.environ", environment, clear=True):
+            xing = ChatClient()
+            qwen = ChatClient(mode="siliconflow")
+            self.assertEqual(xing.model, "XingChenAGI/Xing4.1-Preview")
+            self.assertEqual(qwen.model, "Qwen/Qwen3.5-4B")
+            self.assertEqual(xing.endpoint, qwen.endpoint)
+            self.assertEqual(xing.api_key, qwen.api_key)
+            with patch("urllib.request.urlopen", return_value=response) as send:
+                self.assertEqual(xing.complete_json("test", "test"), {})
+                payload = json.loads(send.call_args.args[0].data)
+                self.assertEqual(payload["model"], xing.model)
+                self.assertFalse(payload["enable_thinking"])
+
+    def test_siliconflow_short_references_round_trip(self):
+        client = FakeClient([{"answer": "答", "claims": [{"text": "答", "citations": ["S1"]}]},
+                             {"answer": "答", "claims": [{"text": "答", "citations": ["S9"]}]}])
+        client.mode = "siliconflow"
+        _, generate, _ = make_real_adapters(client)
+        docs = self.docs()
+        self.assertEqual(generate("问", docs)["answer"], "答 [c1]")
+        self.assertIn("chunk_id=S1", client.calls[0][1])
+        self.assertEqual(docs[0]["chunk_id"], "c1")
+        with self.assertRaises(ValueError):
+            generate("问", docs)
+
     def docs(self):
         return [{"chunk_id": "c1", "meeting_id": "m1", "source_type": "transcript",
                  "speaker_id": "Speaker_1", "start_time": 0.0, "end_time": 11.0,
@@ -154,6 +224,24 @@ class RealAdapterTests(unittest.TestCase):
         self.assertEqual(result["status"], "answered")
         self.assertEqual(result["citations"], ["c1"])
         self.assertEqual(len(client.calls), 3)
+
+    def test_real_graph_includes_extra_original_passages_once(self):
+        first = self.docs()[0]
+        second = dict(first, chunk_id="c2", content="决定继续办理")
+
+        class Service:
+            def search(self, question, meeting_id, top_k):
+                return [first]
+
+        client = FakeClient([{"sufficient": True, "retryable": False},
+                             {"answer": "继续办理", "claims": [{"text": "继续办理", "citations": ["c2"]}]},
+                             {"supported": True}])
+        graph = build_real_graph(Service(), client, initial_top_k=1, max_retries=0,
+                                 context_retriever=lambda _question, _meeting: [first, second])
+        result = graph.invoke({"question": "如何决定", "meeting_id": "m1", "trace": [], "retry_count": 0})
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual([doc["chunk_id"] for doc in result["retrieval_results"]], ["c1", "c2"])
+        self.assertEqual(result["citations"], ["c2"])
 
 
 if __name__ == "__main__":

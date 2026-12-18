@@ -2,7 +2,11 @@
 
 ## 启动会议知识库与问答
 
-按照 [MySQL、Milvus 和 Redis 启动说明](docs/milvus_mysql_retrieval.md#本机启动) 配置数据库和本地模型。先在 `frontend` 运行 `npm ci` 与 `npm run build`，再分别启动 `python scripts/run_agent_api.py` 和 `python scripts/run_processing_worker.py`。两者使用相同的 MySQL DSN 和处理文件目录。打开 `http://127.0.0.1:8090/api/agent`，即可使用 React 页面上传资料、查看 SSE 进度及按会议问答。
+在本机 `.env` 设置 `CONFERENCE_MODEL_MODE=xing`、`SILICONFLOW_API_KEY` 和 `CONFERENCE_AI_MINUTES=1`，即可使用硅基流动的 Xing4.1-Preview 生成纪要和回答会议问题。把模式改为 `siliconflow` 后重启 API 和后台处理服务，即可用同一密钥切回 Qwen3.5-4B。请勿将密钥放入前端或提交到 Git。
+
+音频转写、发言人识别和检索在本机完成。生成纪要时会向硅基流动发送会议文字，提问时会发送问题和相关资料。云端不可用时可设置 `CONFERENCE_LOCAL_HIGHLIGHTS=1` 保留本地摘录。详见[会议详情和纪要配置](docs/processing_pipeline.md#meeting-detail-and-minutes)。
+
+按照 [MySQL、Milvus 和 Redis 启动说明](docs/milvus_mysql_retrieval.md#本机启动) 配置数据库和本地模型。先在 `frontend` 运行 `npm ci` 与 `npm run build`，再分别启动 `python scripts/run_agent_api.py --data-dir .rag-milvus` 和 `python scripts/run_processing_worker.py`。两者使用相同的 MySQL DSN 和处理文件目录。打开 `http://127.0.0.1:8090/api/agent`，即可使用 React 页面上传资料、查看 SSE 进度及按会议问答。
 
 根目录 `docker-compose.yml` 对应下文的旧音频服务 `web_service:app`。会议知识库使用 `deploy/mysql`、`deploy/milvus`、`deploy/redis` 下的容器配置和上述 API、worker 入口。
 
@@ -16,7 +20,7 @@ ConferenceAssistant Plus 是一个完整的AI驱动会议处理系统，提供�
 
 - 🎯 **智能音频处理**: 基于 Whisper-Large-V3 的高精度语音识别
 - 👥 **发言人识别**: 自研离线声纹识别，无需外部API
-- 📝 **会议纪要生成**: 使用 DeepSeek V3 生成结构化会议纪要  
+- 📝 **会议纪要生成**: 使用硅基流动 Qwen3.5-4B 整理会议要点、决定和待办事项
 - 🤖 **智能问答**: 基于会议内容的连续对话问答系统
 - ⚡ **性能优化**: 处理速度提升10倍，支持GPU加速
 - 🔌 **RESTful API**: 完整的API接口，便于系统集成
@@ -45,7 +49,7 @@ ConferenceAssistant Plus 是一个完整的AI驱动会议处理系统，提供�
 - **GPU加速**: CUDA支持，提升处理速度
 
 ### 📋 内容生成
-- **智能纪要**: 使用 DeepSeek V3 生成结构化会议纪要
+- **智能纪要**: 使用 Qwen3.5-4B 生成结构化会议纪要
 - **文本规整**: 自动清理和格式化转写文本
 - **主题提取**: 智能识别会议主题和关键信息
 - **Markdown输出**: 规范化格式便于后续处理
@@ -86,13 +90,13 @@ pip install --upgrade pip
 pip install -r requirements.txt
 
 # 配置API密钥
-echo "DEEPSEEK_API_KEY=your_deepseek_api_key" > .env
+# 在本机 .env 填写下方的模型配置，保留已有数据库等设置
 ```
 
 ### 3️⃣ 启动服务
 ```bash
 # 方式1：直接启动（推荐）
-DEEPSEEK_API_KEY="your_api_key" python -m uvicorn web_service:app --host 0.0.0.0 --port 8080
+python -m uvicorn web_service:app --host 0.0.0.0 --port 8080
 
 # 方式2：使用优化启动器
 python start_optimized.py --optimized
@@ -162,8 +166,10 @@ cat requirements.txt
 ### API密钥配置
 创建 `.env` 文件：
 ```env
-# 必需：DeepSeek API配置（用于智能问答）
-DEEPSEEK_API_KEY=your_deepseek_api_key_here
+# 硅基流动 Qwen3.5-4B
+CONFERENCE_MODEL_MODE=siliconflow
+SILICONFLOW_API_KEY=your_siliconflow_api_key_here
+CONFERENCE_AI_MINUTES=1
 
 # 可选配置
 # WHISPER_MODEL_PATH=./whisper-large-v3
@@ -171,8 +177,8 @@ DEEPSEEK_API_KEY=your_deepseek_api_key_here
 # MAX_AUDIO_SIZE=100  # MB
 ```
 
-### 获取DeepSeek API密钥
-1. 访问 [DeepSeek官网](https://platform.deepseek.com/)
+### 获取硅基流动 API 密钥
+1. 访问 [硅基流动控制台](https://cloud.siliconflow.cn/)
 2. 注册账号并获取API密钥
 3. 将密钥填入`.env`文件
 
@@ -196,7 +202,7 @@ python -c "from faster_whisper import WhisperModel; WhisperModel('large-v3', dow
 
 | 启动方式 | 适用场景 | 命令 |
 |---------|---------|------|
-| **直接启动** | 生产环境，稳定可靠 | `DEEPSEEK_API_KEY="xxx" python -m uvicorn web_service:app --host 0.0.0.0 --port 8080` |
+| **直接启动** | 生产环境，稳定可靠 | `python -m uvicorn web_service:app --host 0.0.0.0 --port 8080` |
 | **开发模式** | 开发调试，自动重载 | `uvicorn web_service:app --reload` |
 | **优化启动器** | 交互式选择 | `python start_optimized.py` |
 
@@ -318,7 +324,7 @@ DELETE /meeting/chat/clear?task_id=xxx
 - **上下文记忆**: 每次提问都会结合之前的对话历史
 - **准确定位**: 能准确指出信息来源的发言人
 - **多语言支持**: 支持中英文会议内容问答
-- **实时响应**: 基于DeepSeek API，响应速度快
+- **会议问答**: 调用硅基流动 Qwen3.5-4B，响应时间取决于云端负载
 
 ---
 
@@ -409,7 +415,7 @@ ConferenceAssistant Plus
 ├── 🧠 AI处理层  
 │   ├── 语音识别 (faster-whisper)
 │   ├── 发言人识别 (自研离线方案)
-│   └── 内容生成 (DeepSeek V3)
+│   └── 内容生成 (Qwen3.5-4B)
 ├── 🤖 智能问答层
 │   ├── 上下文管理 (meeting_chat.py)
 │   └── 对话历史 (内存缓存)
@@ -454,7 +460,7 @@ ConferenceAssistant-plus/
 | **Web框架** | FastAPI | ≥0.68.0 | REST API服务 |
 | **语音识别** | faster-whisper | latest | Whisper模型加速推理 |
 | **发言人识别** | 自研方案 | - | 基于PyTorch的离线实现 |
-| **大语言模型** | DeepSeek V3 API | - | 智能问答和内容生成 |
+| **大语言模型** | Qwen3.5-4B API | - | 智能问答和内容生成 |
 | **异步处理** | Python threading | - | 后台任务处理 |
 | **音频处理** | pydub | ≥0.25.0 | 音频格式转换和预处理 |
 | **HTTP客户端** | requests | ≥2.25.0 | API调用 |
@@ -490,7 +496,7 @@ A: 支持会议内容查询、决策提取、发言人定位、时间节点等�
 **Q: GPU内存不足怎么办？**
 A: 可以设置 `device="cpu"` 使用CPU推理，或降低模型精度
 
-**Q: DeepSeek API调用失败？**  
+**Q: 硅基流动 API 调用失败？**
 A: 检查API Key配置，确认网络连接正常
 
 **Q: 如何提高处理速度？**

@@ -14,8 +14,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--output")
     args = parser.parse_args()
+    from dotenv import load_dotenv
+    load_dotenv(Path(".env"))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from meeting_rag.runtime_config import PROVIDERS
+    mode = os.getenv("CONFERENCE_MODEL_MODE", "public").strip().lower()
+    key_name = (PROVIDERS[mode][2] if mode in PROVIDERS else
+                "CONFERENCE_MODEL_API_KEY" if mode == "private" else "DEEPSEEK_API_KEY")
     result = {"python": sys.executable, "git": shutil.which("git"),
-              "credential_present": bool(os.getenv("DEEPSEEK_API_KEY")), "packages": {}, "indexes": {}}
+              "credential_present": bool(os.getenv(key_name)), "packages": {}, "indexes": {}}
     for package in ("langgraph", "chromadb", "onnxruntime", "huggingface-hub", "tokenizers"):
         try:
             result["packages"][package] = importlib.metadata.version(package)

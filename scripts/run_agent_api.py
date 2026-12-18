@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import uvicorn
+from meeting_rag.runtime_config import PROVIDERS
 from meeting_rag.agent_api import create_agent_app
 from meeting_rag.mock_demo import create_mock_app
 from meeting_rag.processing import TaskStore
@@ -23,7 +24,7 @@ def main():
     parser.add_argument('--port', type=int, default=8090)
     parser.add_argument('--processing-db', default='.conferenceassistant/processing.sqlite3')
     parser.add_argument('--processing-storage', default='.conferenceassistant/storage')
-    parser.add_argument('--model-mode', choices=('public', 'private'), default='public')
+    parser.add_argument('--model-mode', choices=('public', 'private', *PROVIDERS))
     parser.add_argument('--model-url')
     parser.add_argument('--retrieval', choices=('vector', 'bm25', 'hybrid', 'rerank'))
     parser.add_argument('--reranker-model', help='local ONNX reranker directory; required for rerank mode')
@@ -35,7 +36,7 @@ def main():
         uvicorn.run(app, host=args.host, port=args.port)
         return
     from dotenv import load_dotenv
-    from meeting_rag.real_agent import DeepSeekJSON, open_production_service
+    from meeting_rag.real_agent import ChatClient, open_production_service
     load_dotenv(Path('.env'), override=False)
     args.milvus_uri = args.milvus_uri or os.getenv('CONFERENCE_MILVUS_URI')
     args.milvus_namespace = args.milvus_namespace or os.getenv('CONFERENCE_MILVUS_NAMESPACE')
@@ -81,7 +82,8 @@ def main():
             milvus_token=os.getenv('CONFERENCE_MILVUS_TOKEN'), mysql_dsn=mysql_dsn,
         )
         cleanup.callback(service.close)
-        client = DeepSeekJSON(mode=args.model_mode, endpoint=args.model_url)
+        client = ChatClient(mode=args.model_mode, endpoint=args.model_url)
+        print("Meeting model:", client.model)
         store = TaskStore(args.processing_db, args.processing_storage,
                           mysql_dsn=mysql_dsn)
         frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"

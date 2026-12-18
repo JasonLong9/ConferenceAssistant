@@ -17,6 +17,34 @@ from fastapi.testclient import TestClient
 from meeting_rag.agent_api import create_agent_app
 
 
+class AudioGapRecoveryTests(unittest.TestCase):
+    def test_voiced_gap_is_recovered_without_overwriting_existing_rows(self):
+        import numpy as np
+        from meeting_rag.audio_speakers import recover_voiced_gaps
+
+        rows = [{"start": 2, "end": 4, "text": "议题开始"},
+                {"start": 14, "end": 16, "text": "下一个议题"}]
+        samples = np.zeros(30 * 16000, dtype=np.float32)
+        speech = [{"start": 2 * 16000, "end": 4 * 16000},
+                  {"start": 4 * 16000 + 4800, "end": 5 * 16000 + 8000}]
+        with patch("faster_whisper.vad.get_speech_timestamps", side_effect=[speech, []]):
+            result = recover_voiced_gaps(samples, rows, lambda _: "继续讨论")
+        self.assertEqual(result[0], rows[0])
+        self.assertEqual(result[2], rows[1])
+        self.assertEqual(result[1], {"start": 6, "end": 9.5, "text": "继续讨论", "recovered_from_gap": True})
+
+    def test_silence_and_repeated_stock_text_are_not_inserted(self):
+        import numpy as np
+        from meeting_rag.audio_speakers import recover_voiced_gaps
+
+        rows = [{"start": 0, "end": 1, "text": "原始发言"}]
+        samples = np.zeros(12 * 16000, dtype=np.float32)
+        with patch("faster_whisper.vad.get_speech_timestamps", return_value=[]):
+            self.assertEqual(recover_voiced_gaps(samples, rows, lambda _: self.fail("silence decoded")), rows)
+        with patch("faster_whisper.vad.get_speech_timestamps", return_value=[{"start": 0, "end": 32000}]):
+            self.assertEqual(recover_voiced_gaps(samples, rows, lambda _: "请不吝点赞订阅转发打赏"), rows)
+
+
 class ProcessingTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -210,6 +238,15 @@ store.finalize_session(sys.argv[3])
         self.assertEqual(client.get(f"/api/process/tasks/{task}/result").json()["index_status"], "failed")
         self.assertEqual(client.get(f"/api/process/tasks/{task}").json()["index_status"], "failed")
         self.assertIn('"index_status": "failed"', client.get(f"/api/process/tasks/{task}/events").text)
+        prior_result = client.get(f"/api/process/tasks/{task}/result").json()["transcript"]
+        retry = f"/api/process/tasks/{task}/index/retry"
+        self.assertEqual(client.post(retry).json()["index_status"], "queued")
+        self.assertEqual(client.post(retry).json()["index_status"], "queued")
+        self.assertEqual(self.store.claim_index("recovered")["task_id"], task)
+        self.store.finish_index(task, "recovered")
+        result = client.get(f"/api/process/tasks/{task}/result").json()
+        self.assertEqual(result["index_status"], "ready")
+        self.assertEqual(result["transcript"], prior_result)
 
     def test_audio_segment_checkpoint_resumes_only_missing_segments(self):
         task_id = self.store.submit_file("m-audio", "sample.wav", b"audio-fixture")
@@ -229,7 +266,7 @@ store.finalize_session(sys.argv[3])
                 self.failed_once = True
                 raise RuntimeError("simulated interruption")
             index = 0 if path.endswith("0.wav") else 1
-            return [{"start": 0.1, "end": 0.8, "text": f"part-{index}"}]
+            return [{"start": 0.1, "end": 0.8, "text": f"part-{index}", "recovered_from_gap": index == 0}]
         processor = MaterialProcessor(self.store, transcriber=transcriber, segmenter=segmenter, segment_seconds=3)
         first = self.store.claim("worker-a")
         with self.assertRaises(RuntimeError):
@@ -240,6 +277,8 @@ store.finalize_session(sys.argv[3])
         run_worker(self.store, processor, once=True)
         result = json.loads(Path(self.store.get_task(task_id)["result_path"]).read_text(encoding="utf-8"))
         self.assertEqual([x["text"] for x in result["segments"]], ["part-0", "part-1"])
+        self.assertTrue(result["segments"][0]["recovered_from_gap"])
+        self.assertNotIn("recovered_from_gap", result["segments"][1])
         self.assertEqual(calls.count(calls[0]), 1)
 
     def test_lease_heartbeat_prevents_reclaim_during_slow_segment(self):

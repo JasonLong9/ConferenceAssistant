@@ -1,28 +1,193 @@
 """Local Whisper transcription and anonymous speaker clustering."""
 
+import logging
+import math
 import os
+import re
 import subprocess
 from pathlib import Path
 
 from .media import PermanentProcessingError, media_tool
 
+ASR_VERSION = "whisper-beam3-batched-v2"
+GAP_RECOVERY_VERSION = "sensevoice-voiced-gaps-v1"
+SAMPLE_RATE = 16000
+
+
+def suspicious_text(text):
+    text = re.sub(r"\s+", "", text)
+    if re.search(r"(.{4,24})\1{2,}|(.)\2{11,}", text):
+        return True
+    if re.search(r"请不吝点赞|請不吝點讚|订阅转发打赏|訂閱轉發打賞|明[镜鏡][与與]点点|中文字幕志[愿願]者", text):
+        return True
+    return False
+
+
+def suspicious_transcript(segments):
+    """Detect repeated phrases and known Whisper silence hallucinations."""
+    if suspicious_text("".join(segment.text for segment in segments)):
+        return True
+    poor = sum(segment.end - segment.start for segment in segments
+               if segment.avg_logprob < -1.2 or segment.compression_ratio > 2.4)
+    total = sum(segment.end - segment.start for segment in segments)
+    return total > 0 and poor > 0.18 * total
+
+
+def gap_recovery_paths():
+    model = os.getenv("CONFERENCE_ASR_GAP_MODEL", "").strip()
+    tokens = os.getenv("CONFERENCE_ASR_GAP_TOKENS", "").strip()
+    if not model and not tokens:
+        return None
+    if not model or not tokens:
+        raise PermanentProcessingError("configure both SenseVoice gap model and tokens")
+    paths = (Path(model).resolve(), Path(tokens).resolve())
+    if not all(path.is_file() for path in paths):
+        raise PermanentProcessingError("configured SenseVoice gap model or tokens file is missing")
+    return paths
+
+
+def recover_voiced_gaps(samples, rows, recognize):
+    """Recover speech in uncovered intervals, preserving every original row."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+
+    options = VadOptions(min_speech_duration_ms=500, min_silence_duration_ms=350, speech_pad_ms=100)
+    end_sample = len(samples)
+    covered_until = 0
+    gaps = []
+    for row in sorted(rows, key=lambda row: row["start"]):
+        if not row["text"].strip():
+            continue
+        start = max(0, min(end_sample, math.floor(row["start"] * SAMPLE_RATE)))
+        end = max(start, min(end_sample, math.ceil(row["end"] * SAMPLE_RATE)))
+        if start - covered_until >= 8 * SAMPLE_RATE:
+            gaps.append((covered_until, start))
+        covered_until = max(covered_until, end)
+    if end_sample - covered_until >= 8 * SAMPLE_RATE:
+        gaps.append((covered_until, end_sample))
+
+    additions = []
+    for gap_start, gap_end in gaps:
+        speech = get_speech_timestamps(samples[gap_start:gap_end], options)
+        windows = []
+        max_samples = 20 * SAMPLE_RATE
+        for span in speech:
+            start = max(gap_start, gap_start + span["start"])
+            end = min(gap_end, gap_start + span["end"])
+            if windows and start - windows[-1][1] <= SAMPLE_RATE // 2 and end - windows[-1][0] <= max_samples:
+                windows[-1][1] = max(windows[-1][1], end)
+            else:
+                for offset in range(start, end, max_samples):
+                    windows.append([offset, min(end, offset + max_samples)])
+        for start, end in windows:
+            if end - start < SAMPLE_RATE:
+                continue
+            try:
+                text = recognize(samples[start:end]).strip()
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Speech gap recheck failed (%s)", type(exc).__name__)
+                continue
+            if len(re.sub(r"[^\w]", "", text)) < 2 or suspicious_text(text):
+                continue
+            additions.append({"start": start / SAMPLE_RATE, "end": end / SAMPLE_RATE,
+                              "text": text, "recovered_from_gap": True})
+    return sorted([*rows, *additions], key=lambda row: (row["start"], row["end"]))
+
+
+class SenseVoiceGapRecovery:
+    def __init__(self, model, tokens):
+        import sherpa_onnx
+
+        self.recognizer = sherpa_onnx.OfflineRecognizer.from_sense_voice(
+            model=str(model), tokens=str(tokens), num_threads=2, language="auto", use_itn=True,
+        )
+
+    def recognize(self, samples):
+        stream = self.recognizer.create_stream()
+        stream.accept_waveform(SAMPLE_RATE, samples)
+        self.recognizer.decode_stream(stream)
+        return re.sub(r"<\|[^|]+\|>", "", stream.result.text)
+
+    def __call__(self, samples, rows):
+        return recover_voiced_gaps(samples, rows, self.recognize)
+
 
 class WhisperTranscriber:
     def __init__(self, model_dir, device):
-        from faster_whisper import WhisperModel
+        self.model_dir = model_dir
+        self.auto = device == "auto"
+        if self.auto:
+            import ctranslate2
+            try:
+                device = "cuda" if ctranslate2.get_cuda_device_count() else "cpu"
+            except RuntimeError:
+                device = "cpu"
+        try:
+            self._load(device)
+        except (RuntimeError, OSError):
+            if not self.auto or device != "cuda":
+                raise
+            self._fallback()
+        paths = gap_recovery_paths()
+        self.gap_recovery = SenseVoiceGapRecovery(*paths) if paths else None
 
-        self.model = WhisperModel(str(model_dir), device=device, compute_type="default" if device == "cuda" else "int8")
+    def _load(self, device):
+        from faster_whisper import BatchedInferencePipeline, WhisperModel
+
+        if device == "cuda" and os.name == "nt" and os.getenv("CUDA_PATH"):
+            cuda_bin = Path(os.environ["CUDA_PATH"]) / "bin"
+            if cuda_bin.is_dir():
+                os.environ["PATH"] = str(cuda_bin) + os.pathsep + os.environ["PATH"]
+        self.device = device
+        self.model = WhisperModel(str(self.model_dir), device=device, compute_type="float16" if device == "cuda" else "int8")
+        self.batch = BatchedInferencePipeline(model=self.model) if device == "cuda" else None
+
+    def _fallback(self):
+        logging.getLogger(__name__).warning("GPU unavailable, switching to CPU transcription")
+        self.batch = self.model = None
+        self._load("cpu")
 
     def __call__(self, path):
-        segments, _ = self.model.transcribe(decode(path), beam_size=1, temperature=0,
-                                            vad_filter=True, word_timestamps=True,
-                                            condition_on_previous_text=False)
+        samples = decode(path)
+        try:
+            rows = self._transcribe(samples)
+        except (RuntimeError, OSError):
+            if not self.auto or self.device != "cuda":
+                raise
+            self._fallback()
+            rows = self._transcribe(samples)
+        if self.gap_recovery:
+            try:
+                return self.gap_recovery(samples, rows)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Speech gap recovery unavailable (%s)", type(exc).__name__)
+        return rows
+
+    def _transcribe(self, samples):
+        options = dict(beam_size=3, temperature=0, vad_filter=True, word_timestamps=True,
+                       condition_on_previous_text=False, vad_parameters={"min_silence_duration_ms": 500})
+        if self.batch is not None:
+            try:
+                segments, _ = self.batch.transcribe(samples, batch_size=4, **options)
+                segments = list(segments)
+                if not suspicious_transcript(segments):
+                    return self._rows(segments)
+                logging.getLogger(__name__).info("Rechecking a low-confidence audio window")
+            except RuntimeError as exc:
+                if "out of memory" not in str(exc).lower():
+                    raise
+                logging.getLogger(__name__).warning("GPU batch too large, switching to one window at a time")
+                self.batch = None
+        options["vad_parameters"] = {"min_silence_duration_ms": 2000}
+        segments, _ = self.model.transcribe(samples, **options)
+        return self._rows(segments)
+
+    def _rows(self, segments):
         rows = []
         for segment in segments:
             words = segment.words or []
             group = []
             for word in words:
-                if group and word.start - group[-1].end >= 0.7:
+                if group and (word.start - group[-1].end >= 0.7 or word.end - group[0].start > 8):
                     rows.append(self._span(group))
                     group = []
                 group.append(word)
@@ -57,6 +222,22 @@ def decode(path, start=None, end=None):
     return np.frombuffer(output.stdout, dtype="<f4").copy()
 
 
+def speaker_windows(rows):
+    """Give short utterances nearby speech without crossing an audible pause."""
+    first = 0
+    while first < len(rows):
+        stop = first + 1
+        start, end = rows[first]["start"], rows[first]["end"]
+        while stop < len(rows) and end - start < 3.2:
+            candidate = rows[stop]
+            if candidate["start"] - end > 0.35 or candidate["end"] - start > 5.0:
+                break
+            end = max(end, candidate["end"])
+            stop += 1
+        yield first, stop, start, end
+        first = stop
+
+
 class SpeakerClusterer:
     """Cluster ASR utterance spans by WeSpeaker embeddings across an entire meeting."""
 
@@ -71,31 +252,57 @@ class SpeakerClusterer:
     def label(self, path, rows):
         import numpy as np
 
-        clusters = []
-        labelled = []
-        for row in rows:
-            start, end = row["start"], row["end"]
-            if end - start < 0.8:
-                labelled.append(dict(row, speaker_id="Unknown"))
+        vectors, bounds = [], []
+        labelled = [dict(row, speaker_id="Unknown") for row in rows]
+        # Reuse decoded audio within a bounded window rather than starting FFmpeg per utterance.
+        samples, offset = None, 0
+        for first, stop, start, end in speaker_windows(rows):
+            if end - start < 1.2:
                 continue
             stream = self.extractor.create_stream()
-            stream.accept_waveform(16000, decode(path, start, end))
+            if samples is None or start < offset or end > offset + len(samples) / 16000:
+                offset = start
+                samples = decode(path, offset, max(end, start + 300))
+            stream.accept_waveform(16000, samples[round((start-offset)*16000):round((end-offset)*16000)])
             stream.input_finished()
             if not self.extractor.is_ready(stream):
-                labelled.append(dict(row, speaker_id="Unknown"))
                 continue
             vector = np.asarray(self.extractor.compute(stream), dtype=np.float32)
             norm = np.linalg.norm(vector)
             if not np.isfinite(norm) or norm <= 0:
-                labelled.append(dict(row, speaker_id="Unknown"))
                 continue
-            vector /= norm
-            scores = [float(vector @ center / np.linalg.norm(center)) for center in clusters]
-            best = max(range(len(scores)), key=scores.__getitem__) if scores else None
-            if best is None or scores[best] < 0.55:
-                best = len(clusters)
-                clusters.append(vector)
+            vectors.append(vector / norm)
+            bounds.append((first, stop))
+        if not vectors:
+            return labelled
+
+        # Require both the centroid and its first observation to stay close.
+        # The fixed observation prevents centroid drift from merging distinct voices.
+        anchors, centers, totals, assignments = [], [], [], []
+        for vector in vectors:
+            match = None
+            if centers:
+                scores = np.asarray(centers) @ vector
+                scores[np.asarray(anchors) @ vector < 0.925] = -1
+                best = int(scores.argmax())
+                if scores[best] >= 0.94:
+                    match = best
+            if match is None:
+                match = len(centers)
+                anchors.append(vector)
+                centers.append(vector)
+                totals.append(vector.copy())
             else:
-                clusters[best] += vector
-            labelled.append(dict(row, speaker_id=f"Speaker_{best + 1}"))
+                totals[match] += vector
+                centers[match] = totals[match] / np.linalg.norm(totals[match])
+            assignments.append(match)
+        from collections import Counter
+        counts = Counter(assignments)
+        names = {}
+        for cluster, (first, stop) in zip(assignments, bounds):
+            if len(vectors) > 6 and counts[cluster] == 1:
+                continue
+            number = names.setdefault(cluster, len(names) + 1)
+            for index in range(first, stop):
+                labelled[index]["speaker_id"] = f"Speaker_{number}"
         return labelled

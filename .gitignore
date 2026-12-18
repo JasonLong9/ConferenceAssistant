@@ -172,6 +172,7 @@ backup_*/
 .rag-reranker-model/
 
 # Local dependencies and service state
+/.conferenceassistant/
 node_modules/
 .tmp/
 .env.*

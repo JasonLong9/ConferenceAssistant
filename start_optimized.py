@@ -53,14 +53,13 @@ def check_environment():
     from dotenv import load_dotenv
     load_dotenv()
     
-    api_key = os.getenv("DEEPSEEK_API_KEY")
-    if not api_key:
-        print("❌ DEEPSEEK_API_KEY 未配置")
-        print("请在 .env 文件中设置: DEEPSEEK_API_KEY=your_api_key")
+    from meeting_rag.real_agent import ChatClient
+    try:
+        print("会议模型已配置", ChatClient().model)
+    except (RuntimeError, ValueError):
+        print("请检查 .env 中的模型配置和密钥")
         return False
-    else:
-        print(f"✅ DEEPSEEK_API_KEY 已配置 ({api_key[:8]}...)")
-    
+
     # 检查GPU
     try:
         import torch

@@ -80,11 +80,13 @@ class RoleUpdate(BaseModel):
 
 
 ROUTES = (
+    ("POST", r"/api/process/tasks/[^/]+/minutes", {"materials:write", "tasks:read", "meetings:all"}),
+    ("POST", r"/api/process/tasks/[^/]+/index/retry", {"materials:write", "tasks:read", "meetings:all"}),
     ("POST", r"/api/agent/ask", {"meetings:ask"}),
     ("GET", r"/api/agent/meetings(?:/page)?", {"meetings:list", "meetings:all"}),
     ("POST", r"/api/process/(?:upload|recordings(?:/[^/]+/(?:parts|finalize))?)",
      {"materials:write", "meetings:all"}),
-    ("GET", r"/api/process/tasks(?:/[^/]+(?:/(?:result|events))?)?",
+    ("GET", r"/api/process/tasks(?:/[^/]+(?:/(?:result|events|audio))?)?",
      TASK_STREAM_PERMISSIONS),
     ("PUT", r"/api/auth/(?:roles|users)/[^/]+", {"auth:manage"}),
     ("GET", r"/api/auth/(?:roles|users)", {"auth:manage"}),
@@ -116,6 +118,7 @@ def install_auth(app, auth):
             return JSONResponse({"detail": "insufficient permissions"}, status_code=403)
         request.state.username = username
         request.state.allowed_meetings = scope
+        request.state.permissions = permissions
         request.state.jwt_token = token
         return await call_next(request)
 

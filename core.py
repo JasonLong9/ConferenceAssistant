@@ -46,8 +46,6 @@ def get_audio_duration(audio_path: str) -> float:
         return 0
 
 # DeepSeek V3 API 配置
-DEEPSEEK_API_URL = "https://api.deepseek.com/v1/chat/completions"
-DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
 
 # 自动获取本机内网 IP
 def get_local_ip():
@@ -157,22 +155,10 @@ class LocalWhisper:
             })
         return result_segments
 
-# 调用 DeepSeek V3 生成纪要
+# 调用配置的模型生成纪要
 def call_deepseek_v3(system_prompt: str, user_content: str) -> str:
-    headers = {
-        "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "model": "deepseek-chat",
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content}
-        ]
-    }
-    resp = requests.post(DEEPSEEK_API_URL, headers=headers, json=payload, timeout=120)
-    resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"]
+    from meeting_rag.real_agent import ChatClient
+    return ChatClient(timeout=180).complete(system_prompt, user_content)
 
 # 规整/区分发言人的大模型 prompt
 CLEAN_PROMPT = '''<instruction>
@@ -705,6 +691,3 @@ class MeetingProcessor:
         except Exception as e:
             print(f"[估算] 添加发言人标识失败: {e}")
             return "\n".join([seg['text'] for seg in segments])
-
-print("DEEPSEEK_API_KEY =", os.getenv("DEEPSEEK_API_KEY"))
-

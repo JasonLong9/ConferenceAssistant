@@ -1,5 +1,25 @@
 # Durable Processing Pipeline
 
+## Meeting detail and minutes
+
+For MySQL and Milvus use `python scripts/run_agent_api.py --data-dir .rag-milvus` alongside `python scripts/run_processing_worker.py`. Run both from the same project root with the same storage path. Keep the previous Chroma directory separate. Rebuild the web client with `npm run build` from `frontend`.
+
+Configure the worker in the untracked local `.env` and restart after changes.
+
+| Setting | Effect |
+| --- | --- |
+| `CONFERENCE_MODEL_MODE=xing` | Select `XingChenAGI/Xing4.1-Preview` at SiliconFlow for notes and Q&A. To switch back to Qwen3.5-4B, set `CONFERENCE_MODEL_MODE=siliconflow` and restart both the API and the worker. The two modes share `SILICONFLOW_API_KEY`. |
+| `CONFERENCE_MODEL_MODE=siliconflow` | Use `Qwen/Qwen3.5-4B` for automatic notes, regeneration, answers and citation validation. Set `SILICONFLOW_API_KEY` in the ignored local `.env`. Restart both services after changing the key. No fallback to another cloud provider. |
+| `CONFERENCE_ASR_DEVICE=auto` | Prefer CUDA with half precision. Fall back to CPU int8 when unavailable. Set `cpu` to force CPU. |
+| `CONFERENCE_ASR_PRELOAD=1` | Load Whisper when the long-running worker starts, before accepting jobs. |
+| `CONFERENCE_ASR_GAP_MODEL`, `CONFERENCE_ASR_GAP_TOKENS` | Optional local SenseVoice ONNX model and tokens file. When both are configured, recheck untranscribed gaps of at least eight seconds where VAD detects speech. Recovered passages retain their actual audio intervals and `recovered_from_gap` provenance. Existing Whisper rows are preserved. Both settings are empty by default. |
+| `CONFERENCE_AI_MINUTES=1` | Send numbered transcript passages to the configured model to generate Chinese notes. Enable only when allowed to share the submitted material. Public mode uses the DeepSeek configuration. Private mode requires `CONFERENCE_MODEL_MODE=private` and the configured private endpoint and key. |
+| `CONFERENCE_LOCAL_HIGHLIGHTS=1` | Use cached BGE embeddings to select excerpts when generated notes are unavailable. If this also fails, keep the original opening lines. |
+
+The meeting library loads the latest successfully processed upload by meeting name. Keep the original inputs and results with the database backups. Audio playback uses authenticated `GET /api/process/tasks/{task_id}/audio`. The browser downloads the authorized media into a temporary object URL and releases it when leaving the page. Large files may take time to load.
+
+The result includes `summary_kind` (`ai`, `highlights`, `extract` or `custom`) and, when available, `minutes` containing zero-based references to transcript segments. Users with meeting-wide read and upload access can request AI notes for an existing transcript via `POST /api/process/tasks/{task_id}/minutes`. This explicit action sends the text to the configured model. It preserves existing results on failure, and skips generation when AI notes already exist. Questions remain grounded in original material.
+
 The first-batch pipeline accepts microphone recording sessions and WAV/MP3/M4A/MP4/WebM or UTF-8 text uploads. Recording chunks are acknowledged only after SQLite metadata and an atomically renamed file exist. The API never waits for transcription; it returns a durable task ID.
 
 Install the optional API dependencies in PowerShell:

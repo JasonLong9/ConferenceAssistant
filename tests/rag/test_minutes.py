@@ -1,0 +1,145 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+from fastapi.testclient import TestClient
+from meeting_rag.agent_api import create_agent_app
+from meeting_rag.minutes import generate, local_highlights, overview_answer, overview_section, summarize
+from meeting_rag.processing import TaskStore, MaterialProcessor, run_worker
+
+
+class BatchMinutesTests(unittest.TestCase):
+    def test_bad_batch_preserves_good_items_and_retries_only_missing_range(self):
+        parts = [[(1, "版本发布通过")], [(2, "周五报告")], [(3, "下个月复盘")]]
+        segments = [{"text": text} for [(idx, text)] in parts]
+        fail = True
+        calls = []
+
+        def reply(_, payload):
+            import json
+            index = json.loads(payload)[0][0]
+            calls.append(index)
+            if index == 2 and fail:
+                return {"要点": [{"内容": {}, "依据": [2]}], "待办": [{"内容": "待定", "依据": [99]}]}
+            return {("决定" if index == 1 else "待办"): [{"内容": segments[index-1]["text"], "依据": [str(index)]}]}
+
+        client = Mock()
+        client.complete_json.side_effect = reply
+        with patch("meeting_rag.minutes.batches", side_effect=lambda _: iter(parts)):
+            coverage = {}
+            notes = generate(client, segments, coverage=coverage)
+            self.assertEqual(coverage, {"batches": 3, "incomplete": [[1, 1]]})
+            self.assertEqual(sorted(calls), [1, 2, 2, 3])
+            self.assertEqual(notes["决定"], [{"text": "版本发布通过", "segments": [0]}])
+            self.assertEqual(notes["待办"], [{"text": "下个月复盘", "segments": [2]}])
+            calls.clear()
+            fail = False
+            repaired = {}
+            recovered = generate(client, segments, coverage=repaired, previous=(notes, coverage))
+            self.assertEqual(calls, [2])
+            self.assertEqual(repaired, {"batches": 3, "incomplete": []})
+            self.assertEqual([row["segments"] for row in recovered["待办"]], [[1], [2]])
+
+    def test_overview_uses_precise_audio_positions_and_requires_overview_intent(self):
+        rows = [{"text": "通过版本发布", "start": 3, "end": 6},
+                {"text": "周五提交报告", "start": 3600, "end": 3603}]
+        notes = {"要点": [{"text": "通过版本发布，并须提交报告", "segments": [0, 1]}]}
+        self.assertEqual(overview_section("总结会议的核心内容"), "要点")
+        self.assertEqual(overview_section("会议有哪些待办？"), "待办")
+        self.assertIsNone(overview_section("总结会议上小王关于预算的建议"))
+        state = overview_answer("m", rows, notes, "要点", "task")
+        self.assertEqual(state["status"], "answered")
+        self.assertEqual([(row["start_time"], row["end_time"], row["audio_task_id"])
+                          for row in state["retrieval_results"]], [(3, 6, "task"), (3600, 3603, "task")])
+
+    def test_long_recording_repeated_words_trigger_audio_recheck(self):
+        from types import SimpleNamespace
+        from meeting_rag.audio_speakers import suspicious_transcript
+        sample = SimpleNamespace(start=0, end=8, avg_logprob=-0.3, compression_ratio=1.1,
+                                 text="本次会议确认下周五提交改选报告。")
+        self.assertFalse(suspicious_transcript([sample]))
+        sample.text = "育儿观念大调查里面看到" * 4
+        self.assertTrue(suspicious_transcript([sample]))
+        sample.text = "请不吝点赞订阅转发打赏支持"
+        self.assertTrue(suspicious_transcript([sample]))
+
+    def test_many_valid_references_do_not_discard_a_note(self):
+        segments = [{"text": f"记录{i}"} for i in range(1, 16)]
+        client = Mock()
+        client.complete_json.return_value = {"决定": [{"内容": "会议确认记录", "依据": list(range(1, 16))}]}
+        coverage = {}
+        notes = generate(client, segments, coverage=coverage)
+        self.assertEqual(notes["决定"][0]["segments"], list(range(15)))
+        self.assertEqual(coverage["incomplete"], [])
+
+    def test_overview_also_covers_the_end_of_the_meeting(self):
+        rows = [{"text": f"项目{i}", "start": i * 60, "end": i * 60 + 1} for i in range(15)]
+        notes = {"要点": [{"text": f"项目{i}", "segments": [i]} for i in range(7)],
+                 "待办": [{"text": "末尾交办项目14", "segments": [14]}]}
+        answer = overview_answer("meeting", rows, notes, "要点", "task")
+        self.assertIn("末尾交办项目14", answer["answer"])
+        self.assertTrue(any(source.get("start_time") == 14 * 60 for source in answer["retrieval_results"]))
+
+
+class MinutesTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.store = TaskStore(root / "jobs.db", root / "storage")
+        self.client = Mock()
+        self.client.complete_json.return_value = {"要点": [{"内容": "周五发布", "依据": [2]}]}
+
+    def test_notes_keep_the_actual_source(self):
+        tid = self.store.submit_file("meeting", "t.txt", b"Hello\nRelease Friday")
+        run_worker(self.store, MaterialProcessor(self.store, minutes_client=self.client), once=True)
+        api = TestClient(create_agent_app(None, None, processing_store=self.store))
+        result = api.get(f"/api/process/tasks/{tid}/result").json()
+        self.assertEqual(result["summary_kind"], "ai")
+        self.assertEqual(result["summary_sources"], [{"segment_index": 1, "line_start": 2, "line_end": 2}])
+        self.assertFalse(result["has_audio"])
+        self.assertEqual(api.get(f"/api/process/tasks/{tid}/audio").status_code, 404)
+
+    def test_invalid_reference_or_unavailable_model(self):
+        self.assertIsNone(summarize(self.client, [{"text": "one"}]))
+        self.client.complete_json.side_effect = TimeoutError()
+        tid = self.store.submit_file("meeting", "t.txt", b"original")
+        run_worker(self.store, MaterialProcessor(self.store, minutes_client=self.client), once=True)
+        api = TestClient(create_agent_app(None, None, processing_store=self.store))
+        result = api.get(f"/api/process/tasks/{tid}/result").json()
+        self.assertEqual(result["summary_kind"], "extract")
+        self.assertIn("original", result["summary"])
+
+    def test_local_highlights_include_late_actions_and_deduplicate(self):
+        rows = [{"text": "报告进展"}] * 10 + [{"text": "请在周五提交报告"}]
+        sections = local_highlights(rows, lambda texts: [[1., 0.], [0., 1.]])
+        self.assertEqual(sections["要点"], [{"text": "报告进展", "segments": [0]}])
+        self.assertEqual(sections["待办"], [{"text": "请在周五提交报告", "segments": [10]}])
+
+    def test_retry_preserves_original_and_saves_notes(self):
+        tid = self.store.submit_file("meeting", "t.txt", b"Hello\nRelease Friday")
+        run_worker(self.store, MaterialProcessor(self.store), once=True)
+        api = TestClient(create_agent_app(None, self.client, processing_store=self.store))
+        base = f"/api/process/tasks/{tid}"
+        self.client.complete_json.side_effect = TimeoutError()
+        self.assertEqual(api.post(base+"/minutes").status_code, 503)
+        self.assertEqual(api.get(base+"/result").json()["summary_kind"], "extract")
+        self.client.complete_json.side_effect = None
+        self.assertEqual(api.post(base+"/minutes").status_code, 200)
+        data = api.get(base+"/result").json()
+        self.assertEqual(data["summary_kind"], "ai")
+        self.assertEqual(data["transcript"], "Hello\nRelease Friday")
+
+    def test_media_requires_task_access(self):
+        tid = self.store.submit_file("meeting", "a.wav", b"fake audio")
+        self.store.claim("worker")
+        self.store.finish(tid, {"index_status": "pending"}, "worker")
+        api = TestClient(create_agent_app(None, None, processing_store=self.store,
+                                         access_tokens={"full": None, "limited": ["meeting"]}))
+        url = f"/api/process/tasks/{tid}/audio"
+        self.assertEqual(api.get(url).status_code, 401)
+        self.assertEqual(api.get(url, headers={"Authorization": "Bearer limited"}).status_code, 403)
+        res = api.get(url, headers={"Authorization": "Bearer full", "Range": "bytes=0-3"})
+        self.assertEqual(res.status_code, 206)
+        self.assertEqual(res.content, b"fake")

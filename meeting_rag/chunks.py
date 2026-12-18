@@ -31,7 +31,7 @@ def digest(value):
 
 
 def build_chunks(meeting_id, meeting_name, segments=(), minutes="", *,
-                 max_chars=500, max_pause_seconds=3.0):
+                 max_chars=500, max_pause_seconds=3.0, max_span_seconds=None):
     """Accept existing SpeakerSegment objects or dictionaries with identical fields.
 
     A long segment stays intact. Overlapping segments are accepted, but nested
@@ -46,6 +46,8 @@ def build_chunks(meeting_id, meeting_name, segments=(), minutes="", *,
         raise ValueError("max_chars must be a positive integer")
     if not math.isfinite(max_pause_seconds) or max_pause_seconds < 0:
         raise ValueError("max_pause_seconds must be finite and nonnegative")
+    if max_span_seconds is not None and (not math.isfinite(max_span_seconds) or max_span_seconds <= 0):
+        raise ValueError("max_span_seconds must be finite and positive")
     normalized = []
     for segment in segments:
         def field(name):
@@ -65,7 +67,10 @@ def build_chunks(meeting_id, meeting_name, segments=(), minutes="", *,
     normalized.sort(key=lambda s: (s["start_time"], s["end_time"], s["speaker_id"], s["text"]))
     if not isinstance(minutes, str):
         raise ValueError("minutes must be text")
-    version = digest(["segment-builder-v1", meeting_name, max_chars, max_pause_seconds, normalized, minutes])
+    version_parts = ["segment-builder-v1", meeting_name, max_chars, max_pause_seconds, normalized, minutes]
+    if max_span_seconds is not None:
+        version_parts.append(max_span_seconds)
+    version = digest(version_parts)
     chunks, buffer = [], []
 
     def emit(items, kind):
@@ -81,6 +86,7 @@ def build_chunks(meeting_id, meeting_name, segments=(), minutes="", *,
     for seg in normalized:
         if buffer and (seg["speaker_id"] != buffer[-1]["speaker_id"]
                        or sum(len(s["text"]) for s in buffer) + len(buffer) + len(seg["text"]) > max_chars
+                       or (max_span_seconds is not None and seg["end_time"] - buffer[0]["start_time"] > max_span_seconds)
                        or seg["start_time"] - buffer[-1]["end_time"] > max_pause_seconds
                        or seg["end_time"] < buffer[-1]["end_time"]):
             emit(buffer, "transcript")

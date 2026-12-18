@@ -399,6 +399,17 @@ class TaskStore:
         insert = "INSERT IGNORE" if self.mysql_dsn else "INSERT OR IGNORE"
         db.execute(f"{insert} INTO index_jobs(task_id,updated_at) VALUES (?,?)", (task_id, _now()))
 
+    def retry_failed_index(self, task_id):
+        """Requeue only a failed indexing job, keeping the processed audio and notes."""
+        with self._connect() as db:
+            db.begin_write()
+            db.execute("""UPDATE index_jobs SET status='queued',worker_id=NULL,lease_until=NULL,error=NULL,updated_at=?
+                WHERE task_id=? AND status='failed' AND EXISTS (
+                    SELECT 1 FROM processing_tasks WHERE task_id=? AND status='succeeded')""",
+                       (_now(), task_id, task_id))
+            row = db.execute("SELECT status FROM index_jobs WHERE task_id=?", (task_id,)).fetchone()
+            return row[0] if row else None
+
     def claim_index(self, worker_id: str, lease_seconds: int = INDEX_LEASE) -> Optional[dict[str, Any]]:
         with self._connect() as db:
             db.begin_write()
@@ -566,7 +577,9 @@ class MaterialProcessor:
                  summarizer: Optional[Callable[[str], str]] = None,
                  indexer: Optional[Callable[..., Any]] = None, segment_seconds: int = SEGMENT_SECONDS,
                  segmenter: Optional[Callable[[Path, Path, int, float], list[dict[str, Any]]]] = None,
-                 asr_config_version: str = ASR_CONFIG_VERSION):
+                 asr_config_version: str = ASR_CONFIG_VERSION, minutes_client=None):
+        self.minutes_client = minutes_client
+        self.highlight_model = None
         self.store, self.transcriber, self.summarizer, self.indexer = store, transcriber, summarizer, indexer
         if segment_seconds <= 2 * SEGMENT_OVERLAP_SECONDS:
             raise ValueError("segment_seconds must exceed twice the overlap")
@@ -574,13 +587,17 @@ class MaterialProcessor:
         self.asr_config_version = asr_config_version
         self.speaker_clusterer = None
 
-    def _audio(self, path: Path):
+    def prepare_audio(self):
         if not self.transcriber:
             model_dir = Path(os.getenv("CONFERENCE_ASR_MODEL_DIR", "whisper-large-v3"))
             if not (model_dir / "model.bin").is_file():
                 raise PermanentProcessingError("local ASR model missing; set CONFERENCE_ASR_MODEL_DIR to an installed model directory (no automatic download)")
             from .audio_speakers import WhisperTranscriber
             self.transcriber = WhisperTranscriber(model_dir, os.getenv("CONFERENCE_ASR_DEVICE", "auto"))
+            self._local_asr = True
+
+    def _audio(self, path: Path):
+        self.prepare_audio()
         return self.transcriber(str(path))
 
     def _make_audio_plan(self, path: Path, task_id: str, work_dir: Path) -> list[dict[str, Any]]:
@@ -624,12 +641,17 @@ class MaterialProcessor:
                       "asr_config": self.asr_config_version, "strategy": SEGMENT_STRATEGY_VERSION,
                       "segment_seconds": self.segment_seconds, "overlap_seconds": SEGMENT_OVERLAP_SECONDS}
             if self.transcriber is None or getattr(self, "_local_asr", False):
-                from .audio_speakers import speaker_model_path
+                from .audio_speakers import ASR_VERSION, GAP_RECOVERY_VERSION, gap_recovery_paths, speaker_model_path
                 self._local_asr = True
                 model_dir = Path(os.getenv("CONFERENCE_ASR_MODEL_DIR", "whisper-large-v3")).resolve()
                 config["model"] = str(model_dir)
                 config["device"] = os.getenv("CONFERENCE_ASR_DEVICE", "auto")
+                config["decoder"] = ASR_VERSION
                 config["model_files"] = [[p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in sorted(model_dir.glob("*")) if p.is_file()]
+                gap_paths = gap_recovery_paths()
+                if gap_paths:
+                    config["gap_recovery"] = {"version": GAP_RECOVERY_VERSION, "files": [
+                        [str(p), p.stat().st_size, p.stat().st_mtime_ns] for p in gap_paths]}
                 speaker_model = speaker_model_path()
                 if speaker_model:
                     if not speaker_model.is_file():
@@ -666,6 +688,8 @@ class MaterialProcessor:
                                          "end": absolute_end,
                                          "text": str(row.get("text", "")).strip(),
                                          "segment_id": sid, "speaker_id": sid + ":" + str(row.get("speaker_id", "Unknown"))})
+                    if row.get("recovered_from_gap"):
+                        segment_rows[-1]["recovered_from_gap"] = True
                 checkpoint["completed"][sid] = segment_rows
                 progress = 25 + int(35 * len(checkpoint["completed"]) / max(1, len(plan)))
                 self.store.update(task_id, stage="transcribing", progress=progress, checkpoint=checkpoint, worker_id=task.get("worker_id"))
@@ -674,6 +698,8 @@ class MaterialProcessor:
             segments = [row for item in plan for row in checkpoint["completed"].get(item["segment_id"], [])]
             if config.get("speaker_model"):
                 from .audio_speakers import SpeakerClusterer
+                self.store.update(task_id, stage="identifying_speakers", progress=61,
+                                  checkpoint=checkpoint, worker_id=task.get("worker_id"))
                 if self.speaker_clusterer is None:
                     self.speaker_clusterer = SpeakerClusterer(speaker_model)
                 segments = self.speaker_clusterer.label(source, segments)
@@ -684,24 +710,34 @@ class MaterialProcessor:
                   "asr_config": self.asr_config_version}
         self.store.update(task_id, stage="summarizing", progress=65,
                           checkpoint=checkpoint if suffix not in TEXT else {"segments": segments, "config": config}, worker_id=task.get("worker_id"))
-        summary = self.summarizer(text) if self.summarizer else local_summary(text)
-        summary_sources = []
-        for index, item in enumerate(segments[:8]):
-            source = {"segment_index": index}
-            if item.get("line_start") is not None:
-                source.update({"line_start": item["line_start"], "line_end": item.get("line_end", item["line_start"])})
-            if item.get("start") is not None or item.get("start_time") is not None:
-                source.update({"start_time": item.get("start", item.get("start_time")),
-                               "end_time": item.get("end", item.get("end_time"))})
-            summary_sources.append(source)
+        sections = None
+        coverage = {}
+        if self.minutes_client is not None and not self.summarizer:
+            from .minutes import summarize
+            sections = summarize(self.minutes_client, segments, coverage=coverage)
+        summary_kind = "ai" if sections else ("custom" if self.summarizer else "extract")
+        if not sections and not self.summarizer and os.getenv("CONFERENCE_LOCAL_HIGHLIGHTS") == "1":
+            try:
+                from .minutes import local_highlights
+                from .vectors import OnnxBGEEmbedding
+                if self.highlight_model is None:
+                    self.highlight_model = OnnxBGEEmbedding(local_files_only=True)
+                sections = local_highlights(segments, self.highlight_model)
+                if sections:
+                    summary_kind = "highlights"
+            except Exception as exc:
+                logger.warning("Local highlights unavailable (%s)", type(exc).__name__)
+        from .minutes import format_notes
+        excerpt = "" if sections else (self.summarizer(text) if self.summarizer else local_summary(text))
         result = {"meeting_id": meeting_id, "source": {"path": str(path), "source_type": "transcript" if suffix not in TEXT else "text"},
                   "transcription_status": "ready", "summary_status": "ready", "index_status": "pending",
-                  "transcript": text, "segments": segments, "summary": summary,
-                  "summary_sources": summary_sources}
+                  "transcript": text, "segments": segments,
+                  "transcription_device": getattr(self.transcriber, "device", None) if suffix not in TEXT else None,
+                  **format_notes(sections, segments, summary_kind, excerpt, coverage)}
         if self.indexer:
             self.store.update(task_id, stage="indexing", progress=85, checkpoint=checkpoint, worker_id=task.get("worker_id"))
             try:
-                self.indexer(meeting_id, text, segments, summary)
+                self.indexer(meeting_id, text, segments, result["summary"])
             except TypeError:
                 self.indexer(meeting_id, text, segments)
             result["index_status"] = "ready"
@@ -714,8 +750,21 @@ def run_worker(store: TaskStore, processor: MaterialProcessor, *, worker_id: Opt
     lock = WorkerLock(store.storage_dir / "worker.lock")
     lock.acquire()
     try:
+        delay = 1
         while True:
-            task = store.claim(worker_id, lease_seconds)
+            try:
+                task = store.claim(worker_id, lease_seconds)
+            except Exception as exc:
+                if once or not store.mysql_dsn:
+                    raise
+                from pymysql.err import OperationalError
+                if not isinstance(exc, (OperationalError, TimeoutError)):
+                    raise
+                logger.warning("Task queue unavailable; retrying in %s seconds", delay)
+                time.sleep(delay)
+                delay = min(30, delay * 2)
+                continue
+            delay = 1
             if not task:
                 if once: return False
                 time.sleep(poll_seconds); continue

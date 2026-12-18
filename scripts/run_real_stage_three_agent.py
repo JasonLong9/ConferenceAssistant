@@ -1,7 +1,6 @@
 """Run the compiled LangGraph against the existing production RAG directory.
 
-This command performs real network calls only when ``DEEPSEEK_API_KEY`` is
-present. It never falls back to a Mock adapter.
+This command requires a configured chat provider. It never falls back to a mock adapter.
 """
 
 import argparse
@@ -21,9 +20,11 @@ def main() -> int:
     parser.add_argument("--data-dir", default=".rag-real")
     parser.add_argument("--embedding", choices=("bge-onnx",), default="bge-onnx")
     parser.add_argument("--top-k", type=int, default=3)
-    parser.add_argument("--model", default="deepseek-chat")
+    parser.add_argument("--model")
     args = parser.parse_args()
 
+    from dotenv import load_dotenv
+    load_dotenv(Path(".env"))
     client = DeepSeekJSON(model=args.model)
     service = open_production_service(args.data_dir, args.embedding)
     try:

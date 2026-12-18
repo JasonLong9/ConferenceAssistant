@@ -7,7 +7,7 @@ from pathlib import Path
 from meeting_rag.importers import load_meeting
 from meeting_rag.service import RagService
 from meeting_rag.vectors import ChromaIndex, HashEmbedding, OnnxBGEEmbedding
-from meeting_rag.__main__ import deepseek
+from meeting_rag.__main__ import answer_with_model
 
 
 def main():
@@ -15,7 +15,7 @@ def main():
     parser.add_argument("--embedding", choices=["hash", "bge-onnx"], default="bge-onnx")
     parser.add_argument("--data-dir", default=".rag-data")
     parser.add_argument("--report", default="docs/stage_one_demo.json")
-    parser.add_argument("--llm", action="store_true", help="use configured DEEPSEEK_API_KEY")
+    parser.add_argument("--llm", action="store_true", help="use the configured chat model")
     args = parser.parse_args()
     embedding = OnnxBGEEmbedding() if args.embedding == "bge-onnx" else HashEmbedding()
     root = Path(__file__).resolve().parents[1]
@@ -37,7 +37,7 @@ def main():
             assert service.db.execute("SELECT COUNT(*) FROM chunks WHERE meeting_id=?", (meeting_id,)).fetchone()[0] == len(chunks)
         question = "结论与行动项中，科学补硒推广、法规完善、健康政策落实分别要求做什么？"
         answer = service.answer(question, "meeting-134939", top_k=3,
-                                generator=deepseek if args.llm else None)
+                                generator=answer_with_model if args.llm else None)
         assert answer["sources"] and all(s["meeting_id"] == "meeting-134939" for s in answer["sources"])
         global_results = service.search("科学补硒", top_k=6)
         assert {r["meeting_id"] for r in global_results} == set(counts)

@@ -58,8 +58,23 @@ def main():
                                   max_chars=500, max_pause_seconds=3.0)
             rag_service.ingest_chunks(chunks)
 
+    client = None
+    if os.getenv("CONFERENCE_AI_MINUTES") == "1":
+        from meeting_rag.real_agent import ChatClient
+        try:
+            client = ChatClient()
+            print("Minutes model:", client.model)
+        except (ValueError, RuntimeError):
+            print("No configured minutes provider; using local excerpts.")
+    processor = MaterialProcessor(store, indexer=indexer, minutes_client=client)
+    if not args.once and os.getenv("CONFERENCE_ASR_PRELOAD") == "1":
+        try:
+            processor.prepare_audio()
+            print("Transcription ready:", processor.transcriber.device)
+        except Exception as exc:
+            print("Audio preload failed, will retry on demand:", type(exc).__name__)
     try:
-        run_worker(store, MaterialProcessor(store, indexer=indexer), once=args.once, poll_seconds=args.poll_seconds)
+        run_worker(store, processor, once=args.once, poll_seconds=args.poll_seconds)
     finally:
         if rag_service:
             rag_service.close()

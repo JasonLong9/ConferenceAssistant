@@ -8,6 +8,8 @@
 
 import json
 import os
+from dotenv import load_dotenv
+from meeting_rag.real_agent import ChatClient
 import asyncio
 import aiohttp
 from typing import Dict, List, Optional, Tuple
@@ -32,6 +34,9 @@ class SessionStatus(Enum):
 
 class APIProvider(Enum):
     """AI API提供商枚举"""
+    SILICONFLOW = "siliconflow"
+    XING = "xing"
+    ZHIPU = "zhipu"
     DEEPSEEK = "deepseek"
     OPENAI = "openai"
     CLAUDE = "claude"
@@ -188,6 +193,7 @@ class OptimizedMeetingChatManager:
     def __init__(self):
         self.sessions: Dict[str, OptimizedMeetingChatSession] = {}
         
+        load_dotenv()
         # API配置
         self.api_configs = {
             APIProvider.DEEPSEEK: {
@@ -201,6 +207,15 @@ class OptimizedMeetingChatManager:
         
         # 当前使用的API提供商
         self.current_provider = APIProvider.DEEPSEEK
+        mode = os.getenv("CONFERENCE_MODEL_MODE", "").strip().lower()
+        from meeting_rag.runtime_config import PROVIDERS
+        if mode in PROVIDERS:
+            url, model, key_name = PROVIDERS[mode]
+            self.current_provider = APIProvider(mode)
+            self.api_configs[self.current_provider] = {
+                "url": url, "model": model,
+                "key": os.getenv(key_name, ""), "temperature": 0.3, "max_tokens": 2000
+            }
         
         # 线程池用于并发处理
         self.executor = ThreadPoolExecutor(max_workers=3)
@@ -421,6 +436,8 @@ class OptimizedMeetingChatManager:
     async def _call_ai_api_async(self, system_prompt: str, user_message: str) -> Optional[str]:
         """异步调用AI API"""
         try:
+            if self.current_provider in {APIProvider.SILICONFLOW, APIProvider.XING, APIProvider.ZHIPU}:
+                return await asyncio.to_thread(ChatClient(mode=self.current_provider.value).complete, system_prompt, user_message)
             config = self.api_configs[self.current_provider]
             
             if not config["key"]:

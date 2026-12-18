@@ -8,6 +8,8 @@
 
 import json
 import os
+from dotenv import load_dotenv
+from meeting_rag.real_agent import ChatClient
 from typing import Dict, List, Optional
 from datetime import datetime
 import requests
@@ -72,12 +74,8 @@ class MeetingChatManager:
     
     def __init__(self):
         self.sessions: Dict[str, MeetingChatSession] = {}
-        self.deepseek_api_url = "https://api.deepseek.com/v1/chat/completions"
-        self.deepseek_api_key = os.getenv("DEEPSEEK_API_KEY", "")
-        
-        if not self.deepseek_api_key:
-            print("警告: 未设置DEEPSEEK_API_KEY环境变量")
-    
+        load_dotenv()
+
     def create_session(self, task_id: str, cleaned_content: str, meeting_minutes: str) -> bool:
         """
         创建会议对话会话
@@ -219,39 +217,10 @@ class MeetingChatManager:
             }
     
     def _call_deepseek(self, system_prompt: str, user_message: str) -> Optional[str]:
-        """调用DeepSeek API"""
         try:
-            headers = {
-                "Authorization": f"Bearer {self.deepseek_api_key}",
-                "Content-Type": "application/json"
-            }
-            
-            data = {
-                "model": "deepseek-chat",
-                "messages": [
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message}
-                ],
-                "temperature": 0.3,
-                "max_tokens": 2000
-            }
-            
-            response = requests.post(
-                self.deepseek_api_url,
-                headers=headers,
-                json=data,
-                timeout=30
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                return result["choices"][0]["message"]["content"].strip()
-            else:
-                print(f"DeepSeek API调用失败: {response.status_code} - {response.text}")
-                return None
-                
-        except Exception as e:
-            print(f"DeepSeek API调用异常: {e}")
+            return ChatClient().complete(system_prompt, user_message).strip()
+        except Exception as exc:
+            print("会议问答暂时不可用", type(exc).__name__)
             return None
 
 # 全局会话管理器实例

@@ -44,8 +44,6 @@ except ImportError:
     SpeakerSegment = None
 
 # DeepSeek V3 API 配置
-DEEPSEEK_API_URL = "https://api.deepseek.com/v1/chat/completions"
-DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "")
 
 # 优化配置
 OPTIMIZE_CONFIG = {
@@ -658,21 +656,9 @@ class OptimizedMeetingProcessor:
 
 # 原有的函数保持不变
 def call_deepseek_v3(system_prompt: str, user_content: str) -> str:
-    """调用DeepSeek V3 API"""
-    headers = {
-        "Authorization": f"Bearer {DEEPSEEK_API_KEY}",
-        "Content-Type": "application/json"
-    }
-    payload = {
-        "model": "deepseek-chat",
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content}
-        ]
-    }
-    resp = requests.post(DEEPSEEK_API_URL, headers=headers, json=payload, timeout=120)
-    resp.raise_for_status()
-    return resp.json()["choices"][0]["message"]["content"]
+    """使用会议助手统一的对话模型"""
+    from meeting_rag.real_agent import ChatClient
+    return ChatClient(timeout=180).complete(system_prompt, user_content)
 
 # Prompt定义
 CLEAN_PROMPT = '''<instruction>
@@ -710,5 +696,4 @@ class MeetingProcessor(OptimizedMeetingProcessor):
         """向后兼容的发言人识别处理方法"""
         return self.process_with_optimization(audio_path, meeting_name, output_dir)
 
-print(f"优化版ConferenceAssistant已加载 - DEEPSEEK_API_KEY: {'OK' if DEEPSEEK_API_KEY else 'X'}")
 print(f"优化配置: {OPTIMIZE_CONFIG}")
