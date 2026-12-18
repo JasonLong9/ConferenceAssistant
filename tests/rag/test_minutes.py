@@ -5,11 +5,78 @@ from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 from meeting_rag.agent_api import create_agent_app
-from meeting_rag.minutes import generate, local_highlights, overview_answer, overview_section, summarize
+from meeting_rag.minutes import (_extract_batch, _review_resolutions, _verify_resolution_group, generate, local_highlights,
+                                 overview_answer, overview_section, summarize)
 from meeting_rag.processing import TaskStore, MaterialProcessor, run_worker
 
 
 class BatchMinutesTests(unittest.TestCase):
+    def test_empty_but_valid_batch_is_not_retried(self):
+        client = Mock()
+        client.complete_json.return_value = {"要点": [], "决定": [], "待办": []}
+        self.assertEqual(_extract_batch(client, [(1, "谢谢大家")]), ([], False))
+        client.complete_json.assert_called_once()
+
+    def test_provider_content_alias_preserves_note_with_valid_reference(self):
+        client = Mock()
+        client.complete_json.return_value = {"要点": [], "决定": [], "待办": [
+            {"content": "业务组下周提交报告", "依据": [18]}]}
+        notes, partial = _extract_batch(client, [(18, "业务组下周提交报告")])
+        self.assertFalse(partial)
+        self.assertEqual(notes, [("待办", {"text": "业务组下周提交报告", "segments": [17]})])
+        client.complete_json.assert_called_once()
+
+    def test_resolution_verification_merges_only_reviewed_candidates(self):
+        candidates = [("待办", {"text": "提交材料", "segments": [1]}),
+                      ("待办", {"text": "业务组提交材料", "segments": [0, 1]}),
+                      ("决定", {"text": "方案通过", "segments": [2]})]
+        source = [(1, "业务组"), (2, "下周提交材料"), (3, "方案通过")]
+        client = Mock()
+        client.complete_json.return_value = {"核对": [
+            {"候选编号": [1, 2], "类别": "待办", "内容": "业务组下周提交材料", "依据": [1, 2]},
+            {"候选编号": [3], "类别": "要点", "内容": "改写", "依据": [1]}]}
+        self.assertEqual(_verify_resolution_group(client, candidates, source), [
+            ("待办", {"text": "业务组下周提交材料", "segments": [0, 1]}), candidates[2]])
+
+    def test_resolution_verification_cannot_absorb_an_action_into_a_decision(self):
+        candidates = [("决定", {"text": "方案通过", "segments": [0]}),
+                      ("待办", {"text": "业务组实施方案", "segments": [0, 1]})]
+        client = Mock()
+        client.complete_json.return_value = {"核对": [
+            {"候选编号": [1, 2], "类别": "决定", "内容": "方案通过", "依据": [1, 2]}]}
+        self.assertEqual(_verify_resolution_group(client, candidates, [(1, "方案通过"), (2, "业务组实施")]),
+                         candidates)
+
+    def test_verification_adds_literal_source_for_a_newly_explicit_object(self):
+        candidates = [("待办", {"text": "业务组继续办理本案", "segments": [1]})]
+        source = [(1, "本案为城市公共交通设施改造与维护项目"), (2, "请业务组继续办理本案")]
+        client = Mock()
+        client.complete_json.return_value = {"核对": [
+            {"候选编号": [1], "类别": "待办", "内容": "业务组继续办理城市公共交通设施改造与维护项目", "依据": [2]}]}
+        self.assertEqual(_verify_resolution_group(client, candidates, source), [
+            ("待办", {"text": "业务组继续办理城市公共交通设施改造与维护项目", "segments": [0, 1]})])
+
+    def test_resolution_review_receives_every_segment_in_order(self):
+        import json
+
+        segments = [{"text": f"讨论细节{i}，下一项安排"} for i in range(350)]
+        segments[195]["text"] = "好，那就这样，下周五由业务组回报。"
+        client = Mock()
+        covered = set()
+
+        def reply(_, payload):
+            source = json.loads(payload)
+            ids = [index for index, text in source]
+            self.assertEqual(ids, list(range(ids[0], ids[-1] + 1)))
+            covered.update(ids)
+            return {"要点": [], "决定": [], "待办": ([{"内容": "业务组下周五回报", "依据": [196]}]
+                    if 196 in ids else [])}
+
+        client.complete_json.side_effect = reply
+        notes = _review_resolutions(client, segments)
+        self.assertEqual(covered, set(range(1, 351)))
+        self.assertIn(("待办", {"text": "业务组下周五回报", "segments": [195]}), notes)
+
     def test_bad_batch_preserves_good_items_and_retries_only_missing_range(self):
         parts = [[(1, "版本发布通过")], [(2, "周五报告")], [(3, "下个月复盘")]]
         segments = [{"text": text} for [(idx, text)] in parts]

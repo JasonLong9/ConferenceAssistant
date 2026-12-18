@@ -18,6 +18,20 @@ from meeting_rag.agent_api import create_agent_app
 
 
 class AudioGapRecoveryTests(unittest.TestCase):
+    def test_chunk_boundary_rechecks_only_audio_not_covered_by_original_rows(self):
+        import numpy as np
+        from meeting_rag.audio_speakers import reconcile_gap_rows
+
+        first = {"start": 0, "end": 4, "text": "原始发言"}
+        next_row = {"start": 10, "end": 12, "text": "后续发言"}
+        overlap = {"start": 3, "end": 11, "text": "含有重复内容", "recovered_from_gap": True}
+        clean = {"start": 14, "end": 16, "text": "独立补识别", "recovered_from_gap": True}
+        with patch("meeting_rag.audio_speakers.decode", return_value=np.zeros(6 * 16000)) as decode:
+            result = reconcile_gap_rows("meeting.wav", [first, overlap, next_row, clean], lambda _: "继续讨论")
+        decode.assert_called_once_with("meeting.wav", 4, 10)
+        self.assertEqual(result, [first, {"start": 4, "end": 10, "text": "继续讨论",
+                                          "recovered_from_gap": True}, next_row, clean])
+
     def test_voiced_gap_is_recovered_without_overwriting_existing_rows(self):
         import numpy as np
         from meeting_rag.audio_speakers import recover_voiced_gaps

@@ -696,6 +696,10 @@ class MaterialProcessor:
                 if not self.segmenter:
                     clip.unlink(missing_ok=True)
             segments = [row for item in plan for row in checkpoint["completed"].get(item["segment_id"], [])]
+            if config.get("gap_recovery") and any(row.get("recovered_from_gap") for row in segments):
+                from .audio_speakers import reconcile_gap_rows
+                self.prepare_audio()
+                segments = reconcile_gap_rows(source, segments, self.transcriber.gap_recovery.recognize)
             if config.get("speaker_model"):
                 from .audio_speakers import SpeakerClusterer
                 self.store.update(task_id, stage="identifying_speakers", progress=61,

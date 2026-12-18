@@ -93,6 +93,51 @@ def recover_voiced_gaps(samples, rows, recognize):
     return sorted([*rows, *additions], key=lambda row: (row["start"], row["end"]))
 
 
+def reconcile_gap_rows(path, rows, recognize):
+    """Recheck only uncovered audio when independently decoded chunks overlap."""
+    original = [row for row in rows if not row.get("recovered_from_gap")]
+    recovered = sorted((row for row in rows if row.get("recovered_from_gap")),
+                       key=lambda row: (row["start"], row["end"]))
+    result = list(original)
+    occupied = [(row["start"], row["end"]) for row in original if row["text"].strip()]
+    for row in recovered:
+        start, end = row["start"], row["end"]
+        cursor, uncovered = start, []
+        for left, right in sorted(occupied):
+            if right <= cursor:
+                continue
+            if left >= end:
+                break
+            if left > cursor:
+                uncovered.append((cursor, left))
+            cursor = max(cursor, right)
+            if cursor >= end:
+                break
+        if cursor < end:
+            uncovered.append((cursor, end))
+        if uncovered == [(start, end)]:
+            result.append(row)
+            occupied.append((start, end))
+            continue
+        for left, right in uncovered:
+            if right - left < 1:
+                continue
+            try:
+                samples = decode(path, left, right)
+                text = recognize(samples).strip()
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Speech gap boundary recheck failed (%s)", type(exc).__name__)
+                continue
+            if len(re.sub(r"[^\w]", "", text)) < 2 or suspicious_text(text):
+                continue
+            right = min(right, left + len(samples) / SAMPLE_RATE)
+            if right - left < 1:
+                continue
+            result.append(dict(row, start=left, end=right, text=text))
+            occupied.append((left, right))
+    return sorted(result, key=lambda row: (row["start"], row["end"]))
+
+
 class SenseVoiceGapRecovery:
     def __init__(self, model, tokens):
         import sherpa_onnx
