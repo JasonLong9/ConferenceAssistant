@@ -385,6 +385,84 @@ def speaker_windows(rows):
         first = stop
 
 
+def cluster_speaker_vectors(vectors, *, centered_threshold=0.12, raw_threshold=0.92, min_cluster_size=2):
+    """Cluster L2-normalized speaker embeddings with room-bias centering and AHC."""
+    import numpy as np
+    from collections import Counter
+
+    n = len(vectors)
+    if n == 0:
+        return []
+    if n == 1:
+        return [0]
+    matrix = np.asarray(vectors, dtype=np.float32)
+    raw_sim = matrix @ matrix.T
+    upper = raw_sim[np.triu_indices(n, k=1)]
+    # Subtract the meeting-wide mean only when the recording is long and varied enough
+    # to contain multiple voices; short or single-speaker clips stay in raw cosine space.
+    multi_speaker = n >= 8 and float(np.percentile(upper, 90) - np.percentile(upper, 10)) >= 0.05
+    if multi_speaker:
+        centered = matrix - matrix.mean(axis=0, keepdims=True)
+        norms = np.linalg.norm(centered, axis=1, keepdims=True)
+        unit = centered / np.maximum(norms, 1e-9)
+        threshold = centered_threshold
+    else:
+        unit = matrix
+        threshold = raw_threshold
+
+    sim = unit @ unit.T
+    np.fill_diagonal(sim, -np.inf)
+    clusters = [[i] for i in range(n)]
+    sizes = [1] * n
+    active = list(range(n))
+    while len(active) > 1:
+        sub = sim[np.ix_(active, active)]
+        ai, aj = divmod(int(np.argmax(sub)), len(active))
+        if sub[ai, aj] < threshold:
+            break
+        i, j = active[ai], active[aj]
+        if i > j:
+            i, j = j, i
+        ni, nj = sizes[i], sizes[j]
+        for k in active:
+            if k == i or k == j:
+                continue
+            merged = (ni * sim[i, k] + nj * sim[j, k]) / (ni + nj)
+            sim[i, k] = sim[k, i] = merged
+        clusters[i].extend(clusters[j])
+        sizes[i] = ni + nj
+        sim[j, :] = -np.inf
+        sim[:, j] = -np.inf
+        active.remove(j)
+
+    assignments = [-1] * n
+    cid = 0
+    for root in active:
+        if n > 6 and len(clusters[root]) < min_cluster_size:
+            continue
+        for idx in clusters[root]:
+            assignments[idx] = cid
+        cid += 1
+
+    present = sorted({label for label in assignments if label >= 0})
+    if len(present) >= 2:
+        # Refine borderline segments against cluster centroids without creating new groups.
+        for _ in range(5):
+            centers = []
+            for label in present:
+                mean = unit[[i for i, item in enumerate(assignments) if item == label]].mean(axis=0)
+                centers.append(mean / max(float(np.linalg.norm(mean)), 1e-9))
+            scores = unit @ np.asarray(centers, dtype=np.float32).T
+            updated = [present[int(np.argmax(scores[i]))] if assignments[i] >= 0 else -1 for i in range(n)]
+            if updated == assignments:
+                break
+            assignments = updated
+    counts = Counter(assignments)
+    if n > 6:
+        assignments = [label if label >= 0 and counts[label] >= min_cluster_size else -1 for label in assignments]
+    return assignments
+
+
 class SpeakerClusterer:
     """Cluster ASR utterance spans by WeSpeaker embeddings across an entire meeting."""
 
@@ -393,7 +471,10 @@ class SpeakerClusterer:
 
         if not model.is_file():
             raise PermanentProcessingError("configured WeSpeaker ONNX file is missing")
-        config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(model), num_threads=2)
+        threads = int(os.getenv("CONFERENCE_SPEAKER_THREADS", "0") or 0)
+        if threads <= 0:
+            threads = min(4, max(2, os.cpu_count() or 2))
+        config = sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(model), num_threads=threads)
         self.extractor = sherpa_onnx.SpeakerEmbeddingExtractor(config)
 
     def label(self, path, rows):
@@ -423,31 +504,10 @@ class SpeakerClusterer:
         if not vectors:
             return labelled
 
-        # Require both the centroid and its first observation to stay close.
-        # The fixed observation prevents centroid drift from merging distinct voices.
-        anchors, centers, totals, assignments = [], [], [], []
-        for vector in vectors:
-            match = None
-            if centers:
-                scores = np.asarray(centers) @ vector
-                scores[np.asarray(anchors) @ vector < 0.925] = -1
-                best = int(scores.argmax())
-                if scores[best] >= 0.94:
-                    match = best
-            if match is None:
-                match = len(centers)
-                anchors.append(vector)
-                centers.append(vector)
-                totals.append(vector.copy())
-            else:
-                totals[match] += vector
-                centers[match] = totals[match] / np.linalg.norm(totals[match])
-            assignments.append(match)
-        from collections import Counter
-        counts = Counter(assignments)
+        assignments = cluster_speaker_vectors(vectors)
         names = {}
         for cluster, (first, stop) in zip(assignments, bounds):
-            if len(vectors) > 6 and counts[cluster] == 1:
+            if cluster < 0:
                 continue
             number = names.setdefault(cluster, len(names) + 1)
             for index in range(first, stop):

@@ -112,6 +112,43 @@ class AgentWorkflowTests(unittest.TestCase):
         result2 = QAWorkflow(retrieve_incomplete, answer, checker, semantic_checker=lambda q,c,d: True, initial_top_k=1).run("是否提供姓名", "m1")
         self.assertEqual(result2["status"], "abstained")
 
+    def test_partial_evidence_retries_before_falling_back_to_partial_answer(self):
+        calls = []
+
+        def retrieve(question, meeting_id, top_k):
+            calls.append(top_k)
+            return DOCS[:top_k]
+
+        def checker(question, docs):
+            if len(docs) == 1:
+                return {"sufficient": False, "partial": True, "reason": "only part found", "retryable": True}
+            return {"sufficient": True, "partial": False, "reason": "all parts found", "retryable": False}
+
+        def generate(question, docs):
+            return {"answer": "完整回答 [c1] [c2]", "claims": [{"text": "完整回答", "citations": ["c1", "c2"]}]}
+
+        result = QAWorkflow(retrieve, generate, checker, semantic_checker=lambda q, c, d: True, initial_top_k=1).run("多子问")
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(calls, [1, 2])
+        self.assertNotIn("其余内容暂缺少", result["answer"])
+
+    def test_partial_evidence_falls_back_instead_of_abstaining_after_retry(self):
+        def retrieve(question, meeting_id, top_k):
+            return DOCS[:top_k]
+
+        def checker(question, docs):
+            if len(docs) == 1:
+                return {"sufficient": False, "partial": True, "reason": "first part", "retryable": True}
+            return {"sufficient": False, "partial": False, "reason": "diluted", "retryable": True}
+
+        def generate(question, docs):
+            return {"answer": "部分回答 [c1]", "claims": [{"text": "部分回答", "citations": ["c1"]}]}
+
+        result = QAWorkflow(retrieve, generate, checker, semantic_checker=lambda q, c, d: True, initial_top_k=1, max_retries=1).run("多子问")
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["citations"], ["c1"])
+        self.assertIn("其余内容暂缺少", result["answer"])
+
     def test_non_retryable_evidence_abstains_without_extra_retrieval(self):
         calls = []
 

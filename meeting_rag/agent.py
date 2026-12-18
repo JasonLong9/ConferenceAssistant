@@ -8,6 +8,7 @@ prevents evaluation-only indexes from becoming a production dependency.
 from __future__ import annotations
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, TypedDict
 
@@ -25,6 +26,8 @@ class AgentState(TypedDict, total=False):
     evidence_partial: bool
     evidence_reason: str
     retryable: bool
+    _partial_docs: List[Dict[str, Any]]
+    _partial_reason: str
     semantic_support: Dict[str, Optional[bool]]
     answer: str
     citations: List[str]
@@ -137,6 +140,24 @@ class QAWorkflow:
                     state["retryable"] = False
                     state["evidence_reason"] += "；扩大 Top-K 未增加新的有效证据，停止重复重试"
                 state["semantic_support"] = {str(k): v for k, v in support.items()} if isinstance(support, dict) else {}
+                if state["evidence_partial"] and not state["evidence_sufficient"]:
+                    # Remember the strongest partial evidence while still expanding Top-K
+                    # for the missing part of a multi-part question.
+                    if len(docs) >= len(state.get("_partial_docs") or []):
+                        state["_partial_docs"] = list(docs)
+                        state["_partial_reason"] = state["evidence_reason"]
+                    can_retry = (state["retryable"] and not state.get("retrieval_unchanged")
+                                 and state.get("retry_count", 0) < self.max_retries)
+                    if not can_retry:
+                        state["evidence_sufficient"] = True
+                elif (not state["evidence_sufficient"] and state.get("_partial_docs")
+                      and (not state["retryable"] or state.get("retrieval_unchanged")
+                           or state.get("retry_count", 0) >= self.max_retries)):
+                    # Fall back to the previously verified partial evidence instead of abstaining.
+                    state["retrieval_results"] = list(state["_partial_docs"])
+                    state["evidence_sufficient"] = True
+                    state["evidence_partial"] = True
+                    state["evidence_reason"] = state.get("_partial_reason") or state["evidence_reason"]
                 if not state["evidence_sufficient"]:
                     state["failure_reason"] = "insufficient_evidence"
             except Exception as exc:
@@ -185,18 +206,18 @@ class QAWorkflow:
         supported_checks = []
         if not claims:
             claim_support_known = False
-        for claim in claims:
+        def verify_claim(claim):
             if not isinstance(claim, dict):
-                claim_support_known = False
-            claim_citations = claim.get("citations", []) if isinstance(claim, dict) else []
+                return [], None, False, None
+            claim_citations = claim.get("citations", [])
             if not claim_citations or not isinstance(claim_citations, list):
-                claim_support_known = False
-                continue
+                return [], None, False, None
+            claim_checks = []
             resolved_ids = [aliases.get(c, c) for c in claim_citations]
             valid_ids = [rid for rid in resolved_ids if rid in by_id]
-            claim_checks = []
             joint_semantic: Optional[bool] = None
-            if len(valid_ids) > 1 and self.semantic_checker is not None and isinstance(claim, dict):
+            error: Optional[str] = None
+            if len(valid_ids) > 1 and self.semantic_checker is not None:
                 try:
                     joint_docs = [by_id[rid] for rid in valid_ids]
                     combined = dict(joint_docs[0])
@@ -205,28 +226,49 @@ class QAWorkflow:
                     combined["chunk_index"] = None
                     joint_semantic = self.semantic_checker(state["question"], claim, combined)
                 except Exception as exc:
-                    state["failure_reason"] = f"semantic_checker_error: {exc}"
+                    error = f"semantic_checker_error: {exc}"
                     joint_semantic = None
+            claim_all_valid = True
+            claim_supported = True
             for citation in claim_citations:
                 resolved = aliases.get(citation, citation)
                 valid = resolved in by_id
                 semantic: Optional[bool] = joint_semantic if joint_semantic is not None else None
-                if valid and semantic is None and self.semantic_checker is not None and isinstance(claim, dict):
+                if valid and semantic is None and self.semantic_checker is not None:
                     try:
                         semantic = self.semantic_checker(state["question"], claim, by_id[resolved])
                     except Exception as exc:
-                        state["failure_reason"] = f"semantic_checker_error: {exc}"
+                        error = f"semantic_checker_error: {exc}"
                         semantic = None
-                claim_checks.append({"citation": citation, "resolved_chunk_id": resolved if valid else None, "id_valid": valid, "semantic_support": semantic, "claim": claim.get("text") if isinstance(claim, dict) else None})
-                all_valid = all_valid and valid
+                claim_checks.append({"citation": citation, "resolved_chunk_id": resolved if valid else None, "id_valid": valid, "semantic_support": semantic, "claim": claim.get("text")})
+                claim_all_valid = claim_all_valid and valid
                 if semantic is not True:
-                    claim_support_known = False
-            checks.extend(claim_checks)
-            text = claim.get("text") if isinstance(claim, dict) else None
+                    claim_supported = False
+            text = claim.get("text")
+            kept = None
             if (isinstance(text, str) and text.strip() and not _citation_ids(text)
                     and claim_checks and all(check["id_valid"] and check["semantic_support"] is True
                                              for check in claim_checks)):
-                supported_claims.append((text.strip(), list(dict.fromkeys(resolved_ids))))
+                kept = (text.strip(), list(dict.fromkeys(resolved_ids)))
+            return claim_checks, kept, claim_all_valid and claim_supported, error
+
+        if len(claims) > 1 and self.semantic_checker is not None:
+            with ThreadPoolExecutor(max_workers=min(4, len(claims))) as pool:
+                outcomes = list(pool.map(verify_claim, claims))
+        else:
+            outcomes = [verify_claim(claim) for claim in claims]
+        for claim_checks, kept, ok, error in outcomes:
+            if error is not None:
+                state["failure_reason"] = error
+            if not claim_checks:
+                claim_support_known = False
+                continue
+            checks.extend(claim_checks)
+            all_valid = all_valid and all(check["id_valid"] for check in claim_checks)
+            if not ok:
+                claim_support_known = False
+            if kept is not None:
+                supported_claims.append(kept)
                 supported_checks.extend(claim_checks)
         state["citation_checks"] = checks
         if all_valid and claim_support_known:
@@ -271,12 +313,16 @@ class QAWorkflow:
                 if self._check_citations(state):
                     state["status"] = "answered"
                     state.pop("_claims", None)
+                    state.pop("_partial_docs", None)
+                    state.pop("_partial_reason", None)
                     return state
             if state["retry_count"] >= self.max_retries:
                 state["status"] = "abstained"
                 state["answer"] = "资料不足，无法基于当前证据可靠回答。"
                 state["citations"] = []
                 state.pop("_claims", None)
+                state.pop("_partial_docs", None)
+                state.pop("_partial_reason", None)
                 _trace(state, "retry_or_abstain", action="abstain", retry_count=state["retry_count"])
                 return state
             if not state.get("retryable", True):
@@ -284,6 +330,8 @@ class QAWorkflow:
                 state["answer"] = "资料不足，无法基于当前证据可靠回答。"
                 state["citations"] = []
                 state.pop("_claims", None)
+                state.pop("_partial_docs", None)
+                state.pop("_partial_reason", None)
                 _trace(state, "retry_or_abstain", action="abstain_non_retryable", retry_count=state["retry_count"])
                 return state
             state["retry_count"] += 1
@@ -330,6 +378,8 @@ def build_langgraph(workflow: QAWorkflow):
             state["status"] = "abstained"
             state["answer"] = "资料不足，无法基于当前证据可靠回答。"
             state["citations"] = []
+            state.pop("_partial_docs", None)
+            state.pop("_partial_reason", None)
             _trace(state, "retry_or_abstain", action="abstain", retry_count=state.get("retry_count", 0))
             return state
         state["retry_count"] = state.get("retry_count", 0) + 1
@@ -339,6 +389,8 @@ def build_langgraph(workflow: QAWorkflow):
     def done(state):
         state["status"] = "answered"
         state.pop("_citation_passed", None)
+        state.pop("_partial_docs", None)
+        state.pop("_partial_reason", None)
         return state
 
     graph.add_node("retrieve", retrieve)

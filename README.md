@@ -18,10 +18,10 @@ ConferenceAssistant Plus 是一个完整的AI驱动会议处理系统，提供�
 
 ## ✨ 核心特性
 
-- 🎯 **智能音频处理**: 基于 Whisper-Large-V3 的高精度语音识别
-- 👥 **发言人识别**: 自研离线声纹识别，无需外部API
-- 📝 **会议纪要生成**: 使用硅基流动 Qwen3.5-4B 整理会议要点、决定和待办事项
-- 🤖 **智能问答**: 基于会议内容的连续对话问答系统
+- 🎯 **智能音频处理**: 本地 faster-whisper Large-v3（GPU）+ SenseVoice 缺口/术语双模型复核
+- 👥 **发言人区分**: 本地离线 WeSpeaker 声纹特征 + 去房间偏置层次聚类，无需外部 API
+- 📝 **会议纪要生成**: 默认硅基流动 Xing4.1-Preview（可切换 Qwen3.5-4B / 智谱），分批提取、复核并保留原文依据
+- 🤖 **智能问答**: 整场概览直读纪要，具体/多子问走 MySQL + Milvus + BM25 + ONNX Rerank + LangGraph 引用核验工作流
 - ⚡ **性能优化**: 处理速度提升10倍，支持GPU加速
 - 🔌 **RESTful API**: 完整的API接口，便于系统集成
 
@@ -49,7 +49,7 @@ ConferenceAssistant Plus 是一个完整的AI驱动会议处理系统，提供�
 - **GPU加速**: CUDA支持，提升处理速度
 
 ### 📋 内容生成
-- **智能纪要**: 使用 Qwen3.5-4B 生成结构化会议纪要
+- **智能纪要**: 默认使用 Xing4.1-Preview（可通过 `CONFERENCE_MODEL_MODE=siliconflow` 切回 Qwen3.5-4B）生成带原文编号依据的结构化会议纪要
 - **文本规整**: 自动清理和格式化转写文本
 - **主题提取**: 智能识别会议主题和关键信息
 - **Markdown输出**: 规范化格式便于后续处理
@@ -93,7 +93,9 @@ pip install -r requirements.txt
 # 在本机 .env 填写下方的模型配置，保留已有数据库等设置
 ```
 
-### 3️⃣ 启动服务
+### 3️⃣ 启动服务（旧音频服务兼容入口）
+
+> 新会议知识库与 React 页面启动方式见本文顶部 [启动会议知识库与问答](#启动会议知识库与问答) 与 [docs/milvus_mysql_retrieval.md](docs/milvus_mysql_retrieval.md#本机启动)（端口 `8090`，入口 `scripts/run_agent_api.py` 与 `scripts/run_processing_worker.py`）。以下保留旧版 `web_service:app`（端口 `8080`）参考命令：
 ```bash
 # 方式1：直接启动（推荐）
 python -m uvicorn web_service:app --host 0.0.0.0 --port 8080

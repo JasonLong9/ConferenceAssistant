@@ -30,6 +30,24 @@ class BatchMinutesTests(unittest.TestCase):
         self.assertEqual(notes["待办"], [{"text": "业务组提交材料", "segments": [1]}])
         self.assertEqual(client.complete_json.call_count, 3)
 
+    def test_dedupe_actions_removes_redundant_same_and_combined_owners(self):
+        from meeting_rag.minutes import _dedupe_actions
+
+        items = [
+            {"text": "生产部后期安全措施奖罚问题，拟定合同及文件发送给主持人", "segments": [321, 322]},
+            {"text": "生产部拟定安全措施奖罚问题的合同及文件，发送给主管。", "segments": [321, 322]},
+            {"text": "市场部、设计部分别拟定后期安排文档发送给主持人", "segments": [323, 324]},
+            {"text": "市场部拟定后期安排文档，发送给主管。", "segments": [323, 324]},
+            {"text": "设计部拟定后期安排文档，发送给主管。", "segments": [323, 324]},
+            {"text": "各部门散会后把相关材料交给主管。", "segments": [325, 326]},
+        ]
+        result = _dedupe_actions(items)
+        texts = [row["text"] for row in result]
+        self.assertEqual(len(texts), 3)
+        self.assertEqual(sum(t.startswith("生产部") for t in texts), 1)
+        self.assertEqual(sum(t.startswith("市场部拟定") for t in texts), 1)
+        self.assertEqual(sum(t.startswith("设计部拟定") for t in texts), 1)
+
     def test_similar_assignments_with_distinct_department_names_are_retained(self):
         rows = [{"text": "市场部和设计部分别提交后期安排文档。", "start": 0, "end": 6}]
         client = Mock()

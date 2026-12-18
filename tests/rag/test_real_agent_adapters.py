@@ -231,6 +231,26 @@ class RealAdapterTests(unittest.TestCase):
         self.assertEqual(result["citations"], ["c1"])
         self.assertEqual(len(client.calls), 3)
 
+    def test_real_graph_applies_boundary_expander_to_merged_sources(self):
+        first = self.docs()[0]
+        second = dict(first, chunk_id="c2", content="市场")
+        third = dict(first, chunk_id="c3", content="部提交后期安排")
+
+        class Service:
+            def search(self, question, meeting_id, top_k):
+                return [first]
+
+        client = FakeClient([{"sufficient": True, "retryable": False},
+                             {"answer": "市场部提交后期安排", "claims": [{"text": "市场部提交后期安排", "citations": ["c2", "c3"]}]},
+                             {"supported": True}])
+        graph = build_real_graph(Service(), client, initial_top_k=1, max_retries=0,
+                                 context_retriever=lambda _q, _m: [second],
+                                 boundary_expander=lambda docs, _m: docs + [third])
+        result = graph.invoke({"question": "市场部交什么", "meeting_id": "m1", "trace": [], "retry_count": 0})
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual([doc["chunk_id"] for doc in result["retrieval_results"]], ["c1", "c2", "c3"])
+        self.assertEqual(result["citations"], ["c2", "c3"])
+
     def test_real_graph_includes_extra_original_passages_once(self):
         first = self.docs()[0]
         second = dict(first, chunk_id="c2", content="决定继续办理")

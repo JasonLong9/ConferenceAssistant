@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import time
+from contextlib import asynccontextmanager
 from functools import lru_cache, partial
 import mimetypes
 import uuid
@@ -90,11 +91,25 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
     """
     from .real_agent import build_real_graph
     factory = graph_factory or build_real_graph
-    app = FastAPI(title="ConferenceAssistant Agent API", version="stage-three-b")
+    index_stop = asyncio.Event()
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if _app.state.processing_store is not None and hasattr(service, "ingest_chunks"):
+            index_stop.clear()
+            _app.state.index_loop = asyncio.create_task(index_pending_loop())
+        try:
+            yield
+        finally:
+            task = _app.state.index_loop
+            if task:
+                index_stop.set()
+                await asyncio.gather(task, return_exceptions=True)
+
+    app = FastAPI(title="ConferenceAssistant Agent API", version="stage-three-b", lifespan=lifespan)
     app.state.demo_mode = False
     app.state.processing_store = processing_store
     app.state.index_loop = None
-    index_stop = asyncio.Event()
     minutes_locks = [Lock() for _ in range(32)]
     if frontend_dir is not None:
         mimetypes.init()
@@ -129,6 +144,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
     def make_graph(scope_label, **kwargs):
         if graph_factory is None and processing_store is not None:
             kwargs["context_retriever"] = related_note_sources
+            kwargs["boundary_expander"] = expand_boundary_chunks
         return factory(service, client, scope_label=scope_label, **kwargs)
 
     @lru_cache(maxsize=64)
@@ -246,6 +262,45 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 return task, path
         return None, None
 
+    def _add_neighbors(source, sources, meeting_id, *, max_total=None):
+        """Include adjacent transcript chunks when speech continues across a boundary."""
+        content = (source.get("content") or "").strip()
+        version = source.get("source_version")
+        index = source.get("chunk_index")
+        if source.get("source_type") != "transcript" or not isinstance(index, int) or version is None:
+            return
+        adjacent = []
+        # Transcript chunks are cut on time/length limits, which can split a phrase
+        # or department name across consecutive chunks (e.g. "市场" | "部").
+        if content and content[0] not in "。！？；":
+            adjacent.append(index - 1)
+        if content and content[-1] not in "。！？；":
+            adjacent.append(index + 1)
+        for neighbor in adjacent:
+            if neighbor < 0 or (max_total is not None and len(sources) >= max_total):
+                continue
+            extra = service.db.execute("""SELECT c.* FROM chunks c JOIN meetings m
+                ON m.meeting_id=c.meeting_id AND m.ready_version=c.snapshot
+                WHERE c.meeting_id=? AND c.source_type='transcript'
+                  AND c.source_version=? AND c.chunk_index=? LIMIT 1""",
+                (meeting_id, version, neighbor)).fetchall()
+            for row in extra:
+                doc = dict(row)
+                sources.setdefault(doc["chunk_id"], doc)
+
+    def expand_boundary_chunks(docs, meeting_id, *, max_extra=6):
+        """Attach adjacent continuations for retrieved transcript chunks within a tight cap."""
+        sources = {doc["chunk_id"]: doc for doc in docs}
+        cap = len(sources) + max_extra
+        try:
+            for source in list(docs):
+                if len(sources) >= cap:
+                    break
+                _add_neighbors(source, sources, meeting_id, max_total=cap)
+        except Exception as exc:
+            logger.warning("Boundary chunk expansion unavailable (%s)", type(exc).__name__)
+        return list(sources.values())
+
     def related_note_sources(question, meeting_id):
         """Use matching minutes as a locator for actual indexed transcript passages."""
         def grams(text):
@@ -259,17 +314,36 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             payload = json.loads(path.read_text(encoding="utf-8"))
             if payload.get("summary_kind") != "ai":
                 return []
-            wanted = grams(question) - {"会议", "原文", "什么", "最后", "根据", "请引", "引用", "对应", "问题"}
+            stop = {"会议", "原文", "什么", "最后", "根据", "请引", "引用", "对应", "问题",
+                    "哪些", "分别", "怎么", "如何", "是否", "可以", "需要", "之后", "这边",
+                    "一个", "这个", "那个", "还是", "进行", "开展", "以及", "并且", "相关"}
+            wanted = grams(question) - stop
             notes = payload.get("minutes") or {}
+            # Score every decision/action note, preferring distinct items rather than
+            # letting duplicate wordings over the same segment consume every slot.
             ranked = []
             for name in ("决定", "待办"):
                 for row in notes.get(name, []):
                     overlap = len(grams(row["text"]) & wanted)
-                    if overlap >= 3:
-                        ranked.append((overlap, row))
-            ranked.sort(key=lambda pair: pair[0], reverse=True)
+                    if overlap >= 2:
+                        ranked.append((overlap, 1 if name == "决定" else 0, row))
+            ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+            selected, seen_spans = [], []
+            for overlap, _, row in ranked:
+                if overlap < 3 and len(selected) >= 2:
+                    continue
+                refs = set(row.get("segments") or [])
+                if not refs:
+                    continue
+                # Avoid letting near-identical duplicate notes crowd out other relevant topics.
+                if any(len(refs & prev) / max(1, len(refs | prev)) >= 0.8 for prev in seen_spans):
+                    continue
+                selected.append(row)
+                seen_spans.append(refs)
+                if len(selected) >= 4:
+                    break
             points = []
-            for _, row in ranked[:2]:
+            for row in selected:
                 refs = row["segments"]
                 for i in (refs[0], refs[-1]):
                     start = payload["segments"][i].get("start")
@@ -284,7 +358,11 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 for row in rows:
                     source = dict(row)
                     sources[source["chunk_id"]] = source
-            return list(sources.values())[:4]
+            for source in list(sources.values()):
+                if len(sources) >= 8:
+                    break
+                _add_neighbors(source, sources, meeting_id, max_total=8)
+            return list(sources.values())[:8]
         except Exception as exc:
             logger.warning("Additional transcript lookup unavailable (%s)", type(exc).__name__)
             return []
@@ -391,19 +469,6 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 await asyncio.wait_for(index_stop.wait(), timeout=1)
             except asyncio.TimeoutError:
                 pass
-
-    @app.on_event("startup")
-    async def start_index_loop():
-        if app.state.processing_store is not None and hasattr(service, "ingest_chunks"):
-            index_stop.clear()
-            app.state.index_loop = asyncio.create_task(index_pending_loop())
-
-    @app.on_event("shutdown")
-    async def stop_index_loop():
-        task = app.state.index_loop
-        if task:
-            index_stop.set()
-            await asyncio.gather(task, return_exceptions=True)
 
     @app.post("/api/process/recordings")
     def create_recording(meeting_id: str = Form(...)):

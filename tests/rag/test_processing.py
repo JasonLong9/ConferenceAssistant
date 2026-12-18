@@ -18,6 +18,36 @@ from meeting_rag.agent_api import create_agent_app
 
 
 class AudioGapRecoveryTests(unittest.TestCase):
+    def test_speaker_clustering_centers_anisotropic_room_vectors_and_guards_single_speaker(self):
+        import numpy as np
+        from meeting_rag.audio_speakers import cluster_speaker_vectors
+
+        rng = np.random.default_rng(7)
+        bias = np.zeros(32, dtype=np.float32)
+        bias[0] = 4.0
+        dirs = []
+        for k in range(3):
+            v = np.zeros(32, dtype=np.float32)
+            v[k + 1] = 1.0
+            dirs.append(v)
+        truth, vecs = [], []
+        for k, base in enumerate(dirs):
+            for _ in range(5):
+                x = bias + base + 0.1 * rng.standard_normal(32).astype(np.float32)
+                vecs.append(x / np.linalg.norm(x))
+                truth.append(k)
+        labels = cluster_speaker_vectors(vecs)
+        self.assertEqual(len(set(labels)), 3)
+        self.assertNotIn(-1, labels)
+        for k in range(3):
+            self.assertEqual(len({labels[i] for i, t in enumerate(truth) if t == k}), 1)
+        # Single-speaker recording stays in one group.
+        mono = []
+        for _ in range(10):
+            x = bias + dirs[0] + 0.08 * rng.standard_normal(32).astype(np.float32)
+            mono.append(x / np.linalg.norm(x))
+        self.assertEqual(set(cluster_speaker_vectors(mono)), {0})
+
     def test_contextual_review_selects_only_literal_audio_term_alternatives(self):
         from unittest.mock import Mock
         from meeting_rag.asr_review import review_contextual_terms, term_alternatives
