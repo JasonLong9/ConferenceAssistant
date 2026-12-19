@@ -11,7 +11,7 @@ import { Spark } from "./Artwork";
 import { clock, readable, titleOf, voice } from "./display";
 import type { AudioLocation, Workspace } from "./useWorkspace";
 
-type Segment = { text: string; start?: number; end?: number; speaker_id?: string };
+type Segment = { text: string; start?: number; end?: number; speaker_id?: string; recovered_from_overlap?: boolean };
 type Note = { text: string; segments: number[] };
 type Result = {
   meeting_id: string;
@@ -143,7 +143,9 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
     const audio = player.current;
     if (!audio) return;
     const t = audio.currentTime;
-    const index = segments.findIndex((s) => s.start != null && s.end != null && s.start <= t && s.end > t);
+    const covers = (s: Segment) => s.start != null && s.end != null && s.start <= t && s.end > t;
+    const overlap = segments.findIndex((s) => s.recovered_from_overlap && covers(s));
+    const index = overlap >= 0 ? overlap : segments.findIndex(covers);
     if (index >= 0 && index !== active) {
       setActive(index);
       if (!filter && !audio.paused) showRow(index);
@@ -297,7 +299,7 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
                       <span>
                         {s.start != null ? (
                           <>
-                            <b>{voice(s.speaker_id)}</b> {url && <PlayCircleOutlined />}
+                            <b>{s.recovered_from_overlap ? "多人同时发言" : voice(s.speaker_id)}</b> {url && <PlayCircleOutlined />}
                             {clock(s.start)}
                           </>
                         ) : (

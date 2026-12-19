@@ -126,9 +126,11 @@ def overview_answer(meeting_id, segments, minutes, section, audio_task=None):
             content = "\n".join(segments[i]["text"] for i in group)
             cid = digest([meeting_id, group, content])
             timed = first.get("start") is not None
+            end = max((segments[i]["end"] for i in group if segments[i].get("end") is not None),
+                      default=last.get("end"))
             docs[cid] = dict(chunk_id=cid, meeting_id=meeting_id, meeting_name=meeting_id, content=content,
                              source_type="transcript" if timed else "text", start_time=first.get("start"),
-                             end_time=last.get("end"), line_start=first.get("line_start"),
+                             end_time=end, line_start=first.get("line_start"),
                              line_end=last.get("line_end"), audio_task_id=audio_task if timed else None)
             checks.append(dict(resolved_chunk_id=cid, id_valid=True, claim=note["text"], semantic_support=None))
             citations.append(f"[{cid}]")
@@ -326,6 +328,99 @@ def _verify_resolutions(client, segments, groups, sections):
                 for row in result]
 
 
+def _complete_action_details(client, segments, actions):
+    """Check skipped passages within an assignment without rewriting its existing facts."""
+    requests = []
+    for index, row in enumerate(actions):
+        refs = sorted(set(row["segments"]))
+        if len(refs) < 2 or refs[-1] - refs[0] > 18:
+            continue
+        missing = set(range(refs[0], refs[-1] + 1)) - set(refs)
+        if not missing:
+            continue
+        source = [(i + 1, segments[i]["text"]) for i in range(refs[0], refs[-1] + 1)]
+        requests.append({"编号": index + 1, "待办": row["text"],
+                         "未引用原文": [(i + 1, segments[i]["text"]) for i in sorted(missing)], "完整原文": source})
+
+    prompt = ("你负责检查一条已经提取的待办是否漏掉了原文明示的具体细节。先从连续原文中找出与待办同一个明确行动关联的所有并列对象、"
+              "渠道、交付物、期限或限制条件，再与待办逐项对照。重点看标记为未引用的原文，找出其中已经明确要求执行、却没写进待办的具体对象。"
+              "逐条检查每个未引用原文编号，不要停在第一个片段。先排除已写出的内容、原因解释、其他任务和未确定的建议；"
+              "如果分列了多种渠道、对象或交付物，逐一比对并列出全部明确遗漏的对象。"
+              "只允许补充与原待办相同责任方及相同任务的具体细节；即使相邻原文中另一个部门的工作很明确，也不能并入此待办。"
+              "原话字段只复制该细节的连续关键词（如供应商、周五、验收报告），2至8个字，必须实际出现在未引用原文中。"
+              "内容字段只写带有相同关键词的一小句遗漏行动，不复述已经写出的待办。"
+              '只输出 JSON：{"补充":[{"编号":1,"内容":"联系供应商","原话":"供应商","依据":[3]}]}。'
+              "编号复制输入中的待办编号，依据复制实际含该关键词的原文编号。没有遗漏就返回空数组。")
+
+    def normalize(text):
+        return re.sub(r"[^\w]", "", text.casefold())
+
+    def review(original):
+        try:
+            value = client.complete_json(prompt, json.dumps(original, ensure_ascii=False))
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Minutes action detail review unavailable (%s)", type(exc).__name__)
+            return {}
+        supplements = value.get("补充", []) if isinstance(value, dict) else []
+        if not isinstance(supplements, list):
+            return {}
+        updates = {}
+        accepted = 0
+        for item in supplements:
+            if not isinstance(item, dict) or type(item.get("编号")) is not int:
+                continue
+            number = item["编号"]
+            if number != original["编号"] or accepted >= 3:
+                continue
+            content, quote, refs = item.get("内容"), item.get("原话"), item.get("依据")
+            if (not isinstance(content, str) or not 2 <= len(content.strip()) <= 80
+                    or not isinstance(quote, str) or not 2 <= len(normalize(quote)) <= 30
+                    or not isinstance(refs, list) or not refs
+                    or not all(type(ref) is int and original["完整原文"][0][0] <= ref <= original["完整原文"][-1][0]
+                               for ref in refs)):
+                continue
+            literal = normalize(quote)
+            missing = set(refs) & {ref for ref, _ in original["未引用原文"]}
+            row = updates.get(number, actions[number - 1])
+            owners = set(_leading_owners(actions[number - 1]["text"]))
+            additional_owners = set(_leading_owners(content))
+            if ((additional_owners and not additional_owners <= owners) or _OWNER_RE.fullmatch(quote)
+                    or literal.endswith(("的", "了", "呢", "嘛"))):
+                continue
+            if (not missing or literal in normalize(row["text"]) or literal not in normalize(content)
+                    or not any(literal in normalize(segments[ref - 1]["text"]) for ref in missing)):
+                continue
+            updates[number] = {"text": row["text"].rstrip("。；;，, ") + "；" + content.strip().rstrip("。") + "。",
+                               "segments": sorted(set(row["segments"]) | {ref - 1 for ref in refs})}
+            accepted += 1
+        return updates
+
+    if not requests:
+        return actions
+    with ThreadPoolExecutor(max_workers=min(3, len(requests))) as pool:
+        updates = {number: row for result in pool.map(review, requests) for number, row in result.items()}
+    # A model may include a correct detail in the text while skipping its precise
+    # citation. Attach nearby skipped rows containing distinctive literal matches.
+    for request in requests:
+        number = request["编号"]
+        row = updates.get(number, actions[number - 1])
+        text = normalize(row["text"])
+        cited = [normalize(segments[i]["text"]) for i in row["segments"]]
+        matching = []
+        for ref, passage in request["未引用原文"]:
+            if ref - 1 in row["segments"]:
+                continue
+            source = normalize(passage)
+            shared = {text[i:i + 2] for i in range(len(text) - 1) if text[i:i + 2] in source
+                      and not any(text[i:i + 2] in value for value in cited)}
+            if len(shared) >= 2:
+                matching.append((len(shared), ref - 1))
+        if matching:
+            refs = {ref for _, ref in sorted(matching, reverse=True)[:2]}
+            updates[number] = dict(row, segments=sorted(set(row["segments"]) | refs))
+    return [updates.get(i, row) for i, row in enumerate(actions, 1)]
+
+
 def _select_overview(client, sections):
     candidates = [(name, row) for name, items in sections.items() for row in items]
     if len(candidates) <= 7:
@@ -358,9 +453,9 @@ _OWNER_RE = re.compile(r"^(?:请|由)?([\u4e00-\u9fff]{2,8}?(?:委员会|办公�
 
 def _leading_owners(text):
     """Extract leading explicit owner unit(s), preserving coordinated lists like A、B."""
-    match = re.match(r"^(?:请|由)?([\u4e00-\u9fff、及和与]{2,24}?)(?:分别|共同|一起|配合|协同|后期|负责|拟定|提交|需要|：)", text)
+    match = re.match(r"^(?:请|由)?([\u4e00-\u9fff、，,及和与]{2,24}?)(?:分别|共同|一起|配合|协同|后期|负责|拟定|提交|需要|[:：])", text)
     if match:
-        parts = [p.strip() for p in re.split(r"[、及和与]", match.group(1)) if p.strip()]
+        parts = [p.strip() for p in re.split(r"[、，,及和与]", match.group(1)) if p.strip()]
         units = []
         for part in parts:
             unit = _OWNER_RE.fullmatch(part)
@@ -383,9 +478,32 @@ def _dedupe_actions(items):
         body = text
         for owner in owners:
             body = body.replace(owner, "")
+        body = clean(body)
         body = re.sub(r"^(?:请|由|分别|共同|一起|后期|这边|需要)+", "", body)
-        body = body.replace("主持人", "主管")
-        return clean(body)
+        return body.replace("主持人", "主管")
+
+    def detailed_combination(row, owners):
+        # An explicitly itemized summary can be redundant even when its citations
+        # are broader than each individual assignment. Retain any shared constraint
+        # that cannot be accounted for in the individual rows.
+        parts = re.split(r"[:：]", row["text"], maxsplit=1)
+        if len(parts) != 2:
+            return None
+        header, detail = parts
+        shared = action_body(header, owners)
+        match = re.fullmatch(r"(?:拟定|制定|整理|准备|提交)(?:各自|后续|后期|工作|相关|安排|计划|方案|材料|文档|文件|报告|任务|的)+(?:并|后)(发送给|提交给|交给)([\u4e00-\u9fff]{2,8})", shared)
+        if not match:
+            return None
+        clauses = {}
+        for clause in re.split(r"[；;]", detail):
+            clause = clause.strip()
+            units = _leading_owners(clause)
+            if len(units) != 1 or units[0] in clauses:
+                return None
+            clauses[units[0]] = action_body(clause, units)
+        if set(clauses) != set(owners) or not all(clauses.values()):
+            return None
+        return clauses, match.group(2)
 
     # First keep the richer phrasing among near-duplicate single-owner tasks on the same segments.
     ordered = sorted(items, key=lambda row: (-len(row["segments"]), -len(row["text"]), row["segments"][0]))
@@ -417,12 +535,17 @@ def _dedupe_actions(items):
         if len(owners) > 1:
             refs = set(row["segments"])
             body = action_body(row["text"], owners)
+            detailed = detailed_combination(row, owners)
             covered_all = True
             for owner in owners:
                 if not any(
                     _leading_owners(other["text"]) == [owner]
-                    and refs == set(other["segments"])
-                    and SequenceMatcher(None, body, action_body(other["text"], [owner]), autojunk=False).ratio() >= 0.55
+                    and set(other["segments"]) <= refs
+                    and (body in action_body(other["text"], [owner])
+                         or (refs == set(other["segments"]) and not detailed
+                             and SequenceMatcher(None, body, action_body(other["text"], [owner]), autojunk=False).ratio() >= 0.55)
+                         or (detailed and detailed[0][owner] in action_body(other["text"], [owner])
+                             and detailed[1] in action_body(other["text"], [owner])))
                     for other in kept if other is not row
                 ):
                     covered_all = False
@@ -501,6 +624,8 @@ def generate(client, segments, *, coverage=None, previous=None):
         for name, row in verified:
             keep(name, row)
     sections["待办"] = _dedupe_actions(sections["待办"])
+    if total >= 4 or any(row.get("start") is not None for row in segments):
+        sections["待办"] = _complete_action_details(client, segments, sections["待办"])
     if coverage is not None:
         coverage.update(batches=total, incomplete=incomplete)
     if not any(sections.values()):

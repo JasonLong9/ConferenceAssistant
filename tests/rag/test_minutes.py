@@ -48,6 +48,46 @@ class BatchMinutesTests(unittest.TestCase):
         self.assertEqual(sum(t.startswith("市场部拟定") for t in texts), 1)
         self.assertEqual(sum(t.startswith("设计部拟定") for t in texts), 1)
 
+    def test_itemized_summary_requires_every_owner_and_shared_recipient(self):
+        from meeting_rag.minutes import _dedupe_actions
+
+        summary = {"text": "生产部、市场部、设计部分别拟定后期安排文档并发送给主持人：生产部拟定安全措施奖罚问题的合同及文件；市场部拟定后期安排文档；设计部拟定后期安排文档", "segments": [321, 322, 323, 324, 325]}
+        items = [
+            {"text": "生产部拟定安全措施奖罚问题的合同及文件，发送给主管。", "segments": [321, 322]},
+            {"text": "市场部拟定后期安排文档，发送给主管。", "segments": [323, 324]},
+            {"text": "设计部拟定后期安排文档，发送给主管。", "segments": [323, 324]},
+        ]
+        self.assertNotIn(summary, _dedupe_actions([summary, *items]))
+        self.assertIn(summary, _dedupe_actions([summary, *items[:2]]))
+        items[2] = dict(items[2], text="设计部拟定后期安排文档。")
+        self.assertIn(summary, _dedupe_actions([summary, *items]))
+
+    def test_detail_review_preserves_existing_action_and_requires_literal_missing_source(self):
+        from meeting_rag.minutes import _complete_action_details
+
+        rows = [{"text": "业务组联系供应商"}, {"text": "也要联系当地经销商"}, {"text": "下周反馈订单情况"}]
+        actions = [{"text": "业务组联系供应商，下周反馈订单情况。", "segments": [0, 2]}]
+        client = Mock()
+        client.complete_json.return_value = {"补充": [{"编号": 1, "内容": "联系当地经销商", "原话": "当地经销商", "依据": [2]}]}
+        self.assertEqual(_complete_action_details(client, rows, actions), [
+            {"text": "业务组联系供应商，下周反馈订单情况；联系当地经销商。", "segments": [0, 1, 2]}])
+        client.complete_json.return_value = {"补充": [{"编号": 1, "内容": "联系海外经销商", "原话": "海外经销商", "依据": [2]}]}
+        self.assertEqual(_complete_action_details(client, rows, actions), actions)
+        client.complete_json.return_value = {"补充": [{"编号": 1, "内容": "联系当地经销商", "原话": "当地经销商", "依据": [3]}]}
+        self.assertEqual(_complete_action_details(client, rows, actions), actions)
+        rows[1]["text"] = "技术部负责联系当地经销商"
+        client.complete_json.return_value = {"补充": [{"编号": 1, "内容": "技术部联系当地经销商", "原话": "当地经销商", "依据": [2]}]}
+        self.assertEqual(_complete_action_details(client, rows, actions), actions)
+
+    def test_detail_review_adds_missing_literal_citation_for_existing_detail(self):
+        from meeting_rag.minutes import _complete_action_details
+
+        rows = [{"text": "业务组联系供应商"}, {"text": "也要联系当地经销商"}, {"text": "下周反馈订单情况"}]
+        actions = [{"text": "业务组联系供应商和当地经销商，下周反馈订单情况。", "segments": [0, 2]}]
+        client = Mock()
+        client.complete_json.return_value = {"补充": []}
+        self.assertEqual(_complete_action_details(client, rows, actions), [dict(actions[0], segments=[0, 1, 2])])
+
     def test_similar_assignments_with_distinct_department_names_are_retained(self):
         rows = [{"text": "市场部和设计部分别提交后期安排文档。", "start": 0, "end": 6}]
         client = Mock()

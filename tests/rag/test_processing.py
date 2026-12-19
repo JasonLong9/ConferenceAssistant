@@ -18,6 +18,23 @@ from meeting_rag.agent_api import create_agent_app
 
 
 class AudioGapRecoveryTests(unittest.TestCase):
+    def test_overlap_recovery_preserves_original_and_requires_dual_confirmation(self):
+        import numpy as np
+        from unittest.mock import Mock
+        from meeting_rag.audio_speakers import recover_overlap_confirmations
+
+        rows = [{"start": 0, "end": 3, "text": "继续讨论", "speaker_id": "Speaker_1"},
+                {"start": 4, "end": 6, "text": "这样可以，好", "speaker_id": "Speaker_2"}]
+        detector = Mock()
+        detector.windows.return_value = [(1, 1.7), (2, 2.6), (4.4, 5), (7, 7.6)]
+        recognize = Mock(side_effect=["对。", "行。", "好。"])
+        verify = Mock(side_effect=["對", "其他"])
+        with patch("meeting_rag.audio_speakers.decode", return_value=np.zeros(8 * 16000)):
+            result = recover_overlap_confirmations("meeting.wav", rows, detector, recognize, verify)
+        self.assertEqual(result, [rows[0], {"start": 1, "end": 1.7, "text": "对。", "speaker_id": "Unknown",
+                                          "recovered_from_overlap": True}, rows[1]])
+        self.assertEqual(verify.call_count, 2)
+
     def test_speaker_clustering_centers_anisotropic_room_vectors_and_guards_single_speaker(self):
         import numpy as np
         from meeting_rag.audio_speakers import cluster_speaker_vectors

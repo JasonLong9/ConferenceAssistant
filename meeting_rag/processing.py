@@ -586,6 +586,7 @@ class MaterialProcessor:
         self.segment_seconds, self.segmenter = segment_seconds, segmenter
         self.asr_config_version = asr_config_version
         self.speaker_clusterer = None
+        self.overlap_detector = None
 
     def prepare_audio(self):
         if not self.transcriber:
@@ -641,7 +642,8 @@ class MaterialProcessor:
                       "asr_config": self.asr_config_version, "strategy": SEGMENT_STRATEGY_VERSION,
                       "segment_seconds": self.segment_seconds, "overlap_seconds": SEGMENT_OVERLAP_SECONDS}
             if self.transcriber is None or getattr(self, "_local_asr", False):
-                from .audio_speakers import ASR_VERSION, GAP_RECOVERY_VERSION, gap_recovery_paths, speaker_model_path
+                from .audio_speakers import (ASR_VERSION, GAP_RECOVERY_VERSION, OVERLAP_RECOVERY_VERSION,
+                                             gap_recovery_paths, overlap_model_path, speaker_model_path)
                 self._local_asr = True
                 model_dir = Path(os.getenv("CONFERENCE_ASR_MODEL_DIR", "whisper-large-v3")).resolve()
                 config["model"] = str(model_dir)
@@ -652,6 +654,10 @@ class MaterialProcessor:
                 if gap_paths:
                     config["gap_recovery"] = {"version": GAP_RECOVERY_VERSION, "files": [
                         [str(p), p.stat().st_size, p.stat().st_mtime_ns] for p in gap_paths]}
+                    overlap_model = overlap_model_path()
+                    if overlap_model:
+                        config["overlap_recovery"] = [OVERLAP_RECOVERY_VERSION, str(overlap_model),
+                                                      overlap_model.stat().st_size, overlap_model.stat().st_mtime_ns]
                 speaker_model = speaker_model_path()
                 if speaker_model:
                     if not speaker_model.is_file():
@@ -719,6 +725,15 @@ class MaterialProcessor:
                 if self.speaker_clusterer is None:
                     self.speaker_clusterer = SpeakerClusterer(speaker_model)
                 segments = self.speaker_clusterer.label(source, segments)
+            if config.get("overlap_recovery"):
+                from .audio_speakers import OverlapDetector, recover_overlap_confirmations
+                try:
+                    if self.overlap_detector is None:
+                        self.overlap_detector = OverlapDetector(overlap_model)
+                    segments = recover_overlap_confirmations(source, segments, self.overlap_detector, recognize,
+                                                              self.transcriber.verify_audio)
+                except Exception as exc:
+                    logger.warning("Overlap confirmation recovery unavailable (%s)", type(exc).__name__)
         text = "\n".join(str(x.get("text", "")).strip() for x in segments if str(x.get("text", "")).strip())
         if not text:
             raise ValueError("transcription or text parsing produced no content")

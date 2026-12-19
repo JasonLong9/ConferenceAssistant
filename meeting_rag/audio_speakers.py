@@ -12,6 +12,7 @@ from .media import PermanentProcessingError, media_tool
 
 ASR_VERSION = "whisper-beam3-batched-v3"
 GAP_RECOVERY_VERSION = "sensevoice-voiced-gaps-v2"
+OVERLAP_RECOVERY_VERSION = "pyannote-confirmation-dual-v1"
 SAMPLE_RATE = 16000
 
 
@@ -134,6 +135,84 @@ def gap_recovery_paths():
     if not all(path.is_file() for path in paths):
         raise PermanentProcessingError("configured SenseVoice gap model or tokens file is missing")
     return paths
+
+
+def overlap_model_path():
+    value = os.getenv("CONFERENCE_ASR_OVERLAP_MODEL", "").strip()
+    if not value:
+        return None
+    path = Path(value).resolve()
+    if not path.is_file():
+        raise PermanentProcessingError("configured overlap segmentation model is missing")
+    return path
+
+
+class OverlapDetector:
+    """Locate short overlapping speech in a local Pyannote segmentation-3.0 model."""
+    def __init__(self, model):
+        import onnxruntime as ort
+
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 2
+        options.inter_op_num_threads = 1
+        self.session = ort.InferenceSession(str(model), sess_options=options, providers=["CPUExecutionProvider"])
+        metadata = self.session.get_modelmeta().custom_metadata_map
+        if (metadata.get("model_type") != "pyannote-segmentation-3.0" or metadata.get("num_classes") != "7"
+                or metadata.get("sample_rate") != str(SAMPLE_RATE)):
+            raise PermanentProcessingError("overlap model must be Pyannote segmentation-3.0")
+        self.window = int(metadata["window_size"])
+        self.shift = int(metadata["receptive_field_shift"])
+        self.center = int(metadata["receptive_field_size"]) / 2
+
+    def windows(self, samples):
+        import numpy as np
+
+        spans = []
+        step = self.window // 2
+        for start in range(0, len(samples), step):
+            audio = np.zeros(self.window, dtype=np.float32)
+            available = samples[start:start + self.window]
+            audio[:len(available)] = available
+            logits = self.session.run(None, {"x": audio[None, None, :]})[0][0]
+            scores = np.exp(logits - logits.max(axis=1, keepdims=True))
+            overlap = scores[:, 4:].sum(axis=1) / scores.sum(axis=1)
+            times = (start + self.center + np.arange(len(overlap)) * self.shift) / SAMPLE_RATE
+            left = start / SAMPLE_RATE + (step / SAMPLE_RATE / 2 if start else 0)
+            right = (start + step * 1.5) / SAMPLE_RATE
+            for time in times[(times >= left) & (times < right) & (times < len(samples) / SAMPLE_RATE) & (overlap >= .3)]:
+                time = float(time)
+                if spans and time - spans[-1][1] <= .15:
+                    spans[-1][1] = time
+                else:
+                    spans.append([time, time])
+        return [(max(0, a - .1), min(len(samples) / SAMPLE_RATE, b + .1))
+                for a, b in spans if .35 <= b - a <= 2]
+
+
+def recover_overlap_confirmations(path, rows, detector, recognize, verify):
+    """Add independently corroborated short confirmations without deleting main speech."""
+    samples = decode(path)
+    additions = []
+    for start, end in detector.windows(samples):
+        overlapping = [row for row in rows if row["start"] < end and row["end"] > start]
+        if not overlapping:
+            continue
+        clip = samples[round(start * SAMPLE_RATE):round(end * SAMPLE_RATE)]
+        try:
+            text = recognize(clip).strip()
+            word = normalized_speech(text).replace("對", "对")
+            if word not in {"好", "行", "对", "是"}:
+                continue
+            if any(word in normalized_speech(row["text"]).replace("對", "对") for row in overlapping):
+                continue
+            other = normalized_speech(verify(clip, text)).replace("對", "对")
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Overlap confirmation recheck unavailable (%s)", type(exc).__name__)
+            continue
+        if word == other:
+            additions.append({"start": start, "end": end, "text": word + "。", "speaker_id": "Unknown",
+                              "recovered_from_overlap": True})
+    return sorted([*rows, *additions], key=lambda row: (row["start"], row["end"]))
 
 
 def recover_voiced_gaps(samples, rows, recognize):
@@ -471,6 +550,12 @@ class SpeakerClusterer:
 
         if not model.is_file():
             raise PermanentProcessingError("configured WeSpeaker ONNX file is missing")
+        try:
+            self.centered_threshold = float(os.getenv("CONFERENCE_SPEAKER_CENTERED_THRESHOLD", "0.12"))
+        except ValueError as exc:
+            raise PermanentProcessingError("invalid speaker centered threshold") from exc
+        if not 0 <= self.centered_threshold <= 1:
+            raise PermanentProcessingError("speaker centered threshold must be between 0 and 1")
         threads = int(os.getenv("CONFERENCE_SPEAKER_THREADS", "0") or 0)
         if threads <= 0:
             threads = min(4, max(2, os.cpu_count() or 2))
@@ -504,7 +589,7 @@ class SpeakerClusterer:
         if not vectors:
             return labelled
 
-        assignments = cluster_speaker_vectors(vectors)
+        assignments = cluster_speaker_vectors(vectors, centered_threshold=self.centered_threshold)
         names = {}
         for cluster, (first, stop) in zip(assignments, bounds):
             if cluster < 0:
