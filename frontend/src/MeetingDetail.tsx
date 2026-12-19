@@ -40,12 +40,12 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");
   const [showAllHighlights, setShowAllHighlights] = useState(false);
-  async function createNotes() {
+  async function createNotes(regenerate = false) {
     if (!task || creating) return;
     setCreating(true);
     setNotice("");
     try {
-      const r = await w.request("/api/process/tasks/" + encodeURIComponent(task.task_id) + "/minutes", {
+      const r = await w.request("/api/process/tasks/" + encodeURIComponent(task.task_id) + "/minutes" + (regenerate ? "?regenerate=true" : ""), {
         method: "POST",
       });
       if (!r.ok) throw Error();
@@ -53,7 +53,7 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
       setResult((old) => (old ? { ...old, ...updated } : old));
       if (updated.minutes_coverage?.incomplete?.length) setNotice("仍有部分录音未整理，可查看原文核对。");
     } catch {
-      setNotice("AI 暂时无法生成纪要，原文和摘录已保留。");
+      setNotice(regenerate ? "本次整理未完成，已有纪要仍可查看。" : "AI 暂时无法生成纪要，原文和摘录已保留。");
     } finally {
       setCreating(false);
     }
@@ -242,15 +242,13 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
             {!!result.minutes_coverage?.incomplete.length && !notice && (
               <Alert type="info" showIcon message="已保留生成的纪要。部分录音仍待整理。" />
             )}
-            {(result.summary_kind !== "ai" || !!result.minutes_coverage?.incomplete.length) && (
-              <Popconfirm
-                title="生成 AI 会议纪要？"
-                description="会将这场会议的文字发送至已配置的 AI 服务。"
-                onConfirm={createNotes}
-              >
-                <Button loading={creating}>{result.summary_kind === "ai" ? "重试整理纪要" : "生成 AI 纪要"}</Button>
-              </Popconfirm>
-            )}
+            <Popconfirm
+              title={result.summary_kind === "ai" && !result.minutes_coverage?.incomplete.length ? "重新整理会议纪要？" : "生成 AI 会议纪要？"}
+              description="会将这场会议的文字发送至已配置的 AI 服务。"
+              onConfirm={() => createNotes(result.summary_kind === "ai" && !result.minutes_coverage?.incomplete.length)}
+            >
+              <Button loading={creating}>{result.summary_kind !== "ai" ? "生成 AI 纪要" : result.minutes_coverage?.incomplete.length ? "重试整理纪要" : "重新整理纪要"}</Button>
+            </Popconfirm>
             {notice && <Alert type="info" message={notice} showIcon />}
           </section>
           <section className="panel transcript">

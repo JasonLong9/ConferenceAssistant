@@ -3,7 +3,7 @@ import io
 import json
 from unittest.mock import patch
 
-from meeting_rag.real_agent import DeepSeekJSON, make_real_adapters, build_real_graph, _json_object, _evidence
+from meeting_rag.real_agent import DeepSeekJSON, make_real_adapters, build_real_graph, _json_object, _evidence, _retrieval_queries
 
 
 class FakeClient:
@@ -20,6 +20,62 @@ class FakeClient:
 
 
 class RealAdapterTests(unittest.TestCase):
+    def test_multi_question_retrieval_preserves_subject_and_concrete_scope(self):
+        question = "市场部之后要开展什么调查、拓展哪些销售渠道？请引用原文。"
+        self.assertEqual(_retrieval_queries(question), [question, "市场部之后要开展什么调查", "市场部拓展哪些销售渠道"])
+        other = "市场部需要做什么、设计部如何配合？"
+        self.assertEqual(_retrieval_queries(other), [other, "市场部需要做什么", "设计部如何配合"])
+        self.assertEqual(_retrieval_queries("市场部有哪些调查、推广、销售任务？"), ["市场部有哪些调查、推广、销售任务？"])
+
+    def test_real_graph_retrieves_both_subquestions_without_mixing_versions(self):
+        first = dict(self.docs()[0], source_version="v1")
+        survey = dict(first, chunk_id="survey", content="市场部发放调查问卷")
+        channel = dict(first, chunk_id="channel", content="市场部拓展加盟门店")
+        stale = dict(channel, chunk_id="stale", source_version="v2")
+        calls = []
+
+        class Service:
+            def search(self, question, meeting_id, top_k, *, allowed_meeting_ids):
+                calls.append((question, meeting_id, top_k, allowed_meeting_ids))
+                if question == "市场部需要做什么调查":
+                    return [survey, stale]
+                if question == "市场部拓展哪些渠道":
+                    return [channel]
+                return [first]
+
+        client = FakeClient([{"sufficient": True, "retryable": False},
+                             {"answer": "调查和渠道", "claims": [{"text": "调查和渠道", "citations": ["survey", "channel"]}]},
+                             {"supported": True}])
+        graph = build_real_graph(Service(), client, initial_top_k=2, max_retries=0,
+                                 allowed_meeting_ids=["m1"])
+        result = graph.invoke({"question": "市场部需要做什么调查、拓展哪些渠道？", "meeting_id": "m1", "trace": [], "retry_count": 0})
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual([doc["chunk_id"] for doc in result["retrieval_results"]], [first["chunk_id"], "survey", "channel"])
+        self.assertEqual([call[0] for call in calls], ["市场部需要做什么调查、拓展哪些渠道？", "市场部需要做什么调查", "市场部拓展哪些渠道"])
+        self.assertTrue(all(call[1] == "m1" and call[3] == ["m1"] for call in calls))
+
+    def test_real_graph_locates_minutes_evidence_for_each_subquestion(self):
+        first = self.docs()[0]
+        channel = dict(first, chunk_id="channel", content="拓展加盟门店和大订单")
+        calls = []
+
+        class Service:
+            def search(self, question, meeting_id, top_k):
+                return [first]
+
+        def context(question, meeting_id):
+            calls.append(question)
+            return [channel] if question == "市场部拓展哪些渠道" else [first]
+
+        client = FakeClient([{"sufficient": True, "retryable": False},
+                             {"answer": "加盟门店和大订单", "claims": [{"text": "加盟门店和大订单", "citations": ["channel"]}]},
+                             {"supported": True}])
+        graph = build_real_graph(Service(), client, initial_top_k=1, max_retries=0, context_retriever=context)
+        result = graph.invoke({"question": "市场部需要做什么调查、拓展哪些渠道？", "meeting_id": "m1", "trace": [], "retry_count": 0})
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["citations"], ["channel"])
+        self.assertIn("市场部拓展哪些渠道", calls)
+
     def test_partial_evidence_allows_only_supported_portion_to_be_generated(self):
         client = FakeClient([{"sufficient": False, "partial": True, "reason": "one part supported", "retryable": False}])
         check, _, _ = make_real_adapters(client)

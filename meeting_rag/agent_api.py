@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import time
+from collections import Counter
 from contextlib import asynccontextmanager
 from functools import lru_cache, partial
 import mimetypes
@@ -321,15 +322,20 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             notes = payload.get("minutes") or {}
             # Score every decision/action note, preferring distinct items rather than
             # letting duplicate wordings over the same segment consume every slot.
-            ranked = []
+            matched = []
             for name in ("决定", "待办"):
                 for row in notes.get(name, []):
-                    overlap = len(grams(row["text"]) & wanted)
-                    if overlap >= 2:
-                        ranked.append((overlap, 1 if name == "决定" else 0, row))
-            ranked.sort(key=lambda item: (item[0], item[1]), reverse=True)
+                    overlap = grams(row["text"]) & wanted
+                    if len(overlap) >= 2:
+                        matched.append((name, row, overlap))
+            frequency = Counter(term for _, _, overlap in matched for term in overlap)
+            ranked = [(sum(1 / frequency[term] for term in overlap), len(overlap),
+                       1 if name == "决定" else 0, row) for name, row, overlap in matched]
+            # A department name may appear in most tasks. A rarer matching topic
+            # term should distinguish the relevant task from those shared names.
+            ranked.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
             selected, seen_spans = [], []
-            for overlap, _, row in ranked:
+            for _, overlap, _, row in ranked:
                 if overlap < 3 and len(selected) >= 2:
                     continue
                 refs = set(row.get("segments") or [])
@@ -344,13 +350,19 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                     break
             points = []
             for row in selected:
-                refs = row["segments"]
-                for i in (refs[0], refs[-1]):
+                refs = [i for i in row["segments"] if type(i) is int and 0 <= i < len(payload["segments"])]
+                if not refs:
+                    continue
+                # A long assignment may cite the subject, central detail and final
+                # instruction in distinct chunks. Preserve the middle reference too.
+                for i in dict.fromkeys((refs[0], refs[len(refs) // 2], refs[-1])):
                     start = payload["segments"][i].get("start")
                     if start is not None and start not in points:
                         points.append(start)
             sources = {}
             for point in points:
+                if len(sources) >= 12:
+                    break
                 rows = service.db.execute("""SELECT c.* FROM chunks c JOIN meetings m
                     ON m.meeting_id=c.meeting_id AND m.ready_version=c.snapshot
                     WHERE c.meeting_id=? AND c.source_type='transcript' AND c.start_time<=? AND c.end_time>=?
@@ -359,10 +371,10 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                     source = dict(row)
                     sources[source["chunk_id"]] = source
             for source in list(sources.values()):
-                if len(sources) >= 8:
+                if len(sources) >= 12:
                     break
-                _add_neighbors(source, sources, meeting_id, max_total=8)
-            return list(sources.values())[:8]
+                _add_neighbors(source, sources, meeting_id, max_total=12)
+            return list(sources.values())[:12]
         except Exception as exc:
             logger.warning("Additional transcript lookup unavailable (%s)", type(exc).__name__)
             return []
@@ -564,7 +576,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         return payload
 
     @app.post("/api/process/tasks/{task_id}/minutes")
-    def retry_minutes(task_id: str):
+    def retry_minutes(task_id: str, regenerate: bool = False):
         from .minutes import generate, format_notes
         store = store_or_503()
         task = store.get_task(task_id)
@@ -576,13 +588,16 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         with minutes_locks[hash(path) % len(minutes_locks)]:
             payload = json.loads(path.read_text(encoding="utf-8"))
             previous = (payload.get("minutes_coverage") or {}).get("incomplete", [])
-            if payload.get("summary_kind") != "ai" or previous:
+            if regenerate or payload.get("summary_kind") != "ai" or previous:
                 coverage = {}
                 try:
                     notes = generate(client, payload["segments"], coverage=coverage,
-                                     previous=(payload["minutes"], payload["minutes_coverage"]) if previous else None)
+                                     previous=(payload["minutes"], payload["minutes_coverage"])
+                                     if previous and not regenerate else None)
                 except Exception:
                     raise HTTPException(status_code=503, detail="minutes unavailable") from None
+                if regenerate and payload.get("summary_kind") == "ai" and coverage["incomplete"]:
+                    raise HTTPException(status_code=503, detail="minutes regeneration incomplete")
                 if not previous or len(coverage["incomplete"]) <= len(previous):
                     payload.update(format_notes(notes, payload["segments"], "ai", coverage=coverage))
                     temp = path.with_suffix(f".{uuid.uuid4()}.tmp")

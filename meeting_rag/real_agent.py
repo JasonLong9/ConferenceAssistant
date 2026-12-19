@@ -8,9 +8,12 @@ DeepSeek-compatible HTTP API through an explicit, injectable client.
 from __future__ import annotations
 
 import json
+import logging
 import os
+import re
 import urllib.request
 import urllib.error
+from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -158,6 +161,10 @@ def make_real_adapters(client: ChatClient, *, scope_label: Optional[str] = None)
             "不编造姓名、身份或逐字时间。只回答问题直接要求的内容，省略背景及不确定的转写。"
             "即使问题部分缺失，也要回答可直接确认的部分；不要改成整题拒答。"
             "多项问题仅提取能被直接支持的项。每条主张必须原子化；跨多证据的答案拆分为各证据能直接支持的主张。"
+            "问题要求列举、分别或哪些事项时，先逐项检查资料中明确出现的对象及其安排；"
+            "同一段中多个并列对象分别生成主张，保留明确列举的渠道、对象或措施，不能只回答其中最详细的一项。"
+            "原文的片段内换行也可能截断词语，按连续上下文理解，例如‘市场\\n部’是一个部门。"
+            "并列安排中某项只有简短说明时，引用其明确说明即可，避免因细节不齐而遗漏这一项。"
             "若同一事实或部门名称跨两个相邻 chunk 切分（例如上一片末尾出现‘市场’、下一片开头出现‘部’），必须在同一个 claim 的 citations 中同时引用这两片，确保语义核验能看到完整句子。"
             "示例：若问题是复盘安排，且唯一资料为 example_review：下周二复盘，则输出 "
             '{"answer":"复盘安排在下周二。","claims":[{"text":"复盘安排在下周二。","citations":["example_review"]}]}。'
@@ -237,18 +244,69 @@ def open_milvus_service(path, embedder, uri, namespace, *, token=None, mysql_dsn
         raise
 
 
+def _retrieval_queries(question):
+    """Preserve the complete question and add independently phrased subquestions."""
+    clauses = [part.strip().rstrip("。！!") for part in re.split(r"[，,、；;？?]|以及|并且|同时", question) if part.strip()]
+    if clauses and re.fullmatch(r"(?:请)?(?:引用(?:对应)?原文|给出依据|注明出处|附上引用|附原文)", clauses[-1]):
+        clauses.pop()
+    interrogative = re.compile(r"什么|哪些|哪[个几种项位]|谁|何时|什么时候|如何|怎么|是否|有没有|多少")
+    if not 2 <= len(clauses) <= 4 or not all(interrogative.search(part) for part in clauses):
+        return [question]
+    entity = re.compile(r"^(?:请问|请|会议中|本次会议中|这场会议中)?"
+                        r"([\u4e00-\u9fff]{2,14}?(?:委员会|办公室|部门|中心|公司|小组|团队|部|局|组|处))")
+    subject = entity.match(clauses[0])
+    queries = [question, clauses[0]]
+    for clause in clauses[1:]:
+        if subject and not entity.match(clause):
+            clause = subject.group(1) + clause
+        queries.append(clause)
+    return list(dict.fromkeys(queries))
+
+
 def build_real_graph(service: RagService, client: ChatClient, *, initial_top_k: int = 3,
                      max_retries: int = 2, scope_label: Optional[str] = None,
                      allowed_meeting_ids=None, context_retriever=None, boundary_expander=None):
     evidence_checker, generator, semantic_checker = make_real_adapters(client, scope_label=scope_label)
     def retrieve(question, meeting_id, top_k):
-        if allowed_meeting_ids is None:
-            docs = service.search(question, meeting_id, top_k)
-        else:
-            docs = service.search(question, meeting_id, top_k, allowed_meeting_ids=allowed_meeting_ids)
+        def search(query, limit):
+            if allowed_meeting_ids is None:
+                return service.search(query, meeting_id, limit)
+            return service.search(query, meeting_id, limit, allowed_meeting_ids=allowed_meeting_ids)
+
+        queries = _retrieval_queries(question)
+        docs = search(queries[0], top_k)
+        if len(queries) > 1:
+            groups = [docs]
+            for subquestion in queries[1:]:
+                try:
+                    groups.append(search(subquestion, min(6, top_k)))
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Subquestion retrieval unavailable (%s)", type(exc).__name__)
+            # Interleave results so a strong first topic cannot consume all of the
+            # early ranks. Do not combine different indexed versions of one source.
+            versions = {(row.get("meeting_id"), row.get("source_type")): row["source_version"]
+                        for row in docs if row.get("source_version") is not None}
+            merged = {}
+            for rank in zip_longest(*groups):
+                for row in rank:
+                    if row is None:
+                        continue
+                    key = (row.get("meeting_id"), row.get("source_type"))
+                    version = row.get("source_version")
+                    if version is not None and versions.setdefault(key, version) != version:
+                        continue
+                    merged.setdefault(row["chunk_id"], row)
+            docs = list(merged.values())
         if context_retriever and meeting_id and (allowed_meeting_ids is None or meeting_id in allowed_meeting_ids):
             by_id = {doc["chunk_id"]: doc for doc in docs}
-            for source in context_retriever(question, meeting_id):
+            context_groups = [context_retriever(query, meeting_id) for query in queries]
+            context = {}
+            # Balance the note-aligned evidence across independently requested topics.
+            for rank in zip_longest(*context_groups):
+                for source in rank:
+                    if source is not None:
+                        context.setdefault(source["chunk_id"], source)
+            for source in list(context.values())[:12] if len(queries) > 1 else context.values():
                 by_id.setdefault(source["chunk_id"], source)
             docs = list(by_id.values())
         if boundary_expander and meeting_id and (allowed_meeting_ids is None or meeting_id in allowed_meeting_ids):

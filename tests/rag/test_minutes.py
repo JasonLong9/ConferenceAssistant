@@ -218,6 +218,25 @@ class MinutesTests(unittest.TestCase):
         self.assertFalse(result["has_audio"])
         self.assertEqual(api.get(f"/api/process/tasks/{tid}/audio").status_code, 404)
 
+    def test_regenerate_complete_minutes_preserves_previous_on_partial_failure(self):
+        tid = self.store.submit_file("meeting", "t.txt", b"Hello\nRelease Friday")
+        run_worker(self.store, MaterialProcessor(self.store, minutes_client=self.client), once=True)
+        api = TestClient(create_agent_app(None, self.client, processing_store=self.store))
+        base = f"/api/process/tasks/{tid}"
+        original = api.get(base + "/result").json()
+        self.client.complete_json.reset_mock()
+        self.assertEqual(api.post(base + "/minutes").status_code, 200)
+        self.client.complete_json.assert_not_called()
+        self.client.complete_json.return_value = {"要点": [{"内容": "待发布", "依据": [2]},
+                                                           {"内容": "缺失", "依据": [99]}]}
+        self.assertEqual(api.post(base + "/minutes?regenerate=true").status_code, 503)
+        self.assertEqual(api.get(base + "/result").json()["minutes"], original["minutes"])
+        self.client.complete_json.return_value = {"要点": [{"内容": "确认周五发布", "依据": [2]}]}
+        self.assertEqual(api.post(base + "/minutes?regenerate=true").status_code, 200)
+        updated = api.get(base + "/result").json()
+        self.assertEqual(updated["minutes"]["要点"][0]["text"], "确认周五发布")
+        self.assertEqual(updated["segments"], original["segments"])
+
     def test_invalid_reference_or_unavailable_model(self):
         self.assertIsNone(summarize(self.client, [{"text": "one"}]))
         self.client.complete_json.side_effect = TimeoutError()
