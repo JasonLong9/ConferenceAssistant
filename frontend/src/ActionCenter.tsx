@@ -165,7 +165,7 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
           placeholder="全部来源会议"
           value={meetingFilter || undefined}
           onChange={(val) => setMeetingFilter(val || "")}
-          options={w.meetings.map((m) => ({
+          options={(w.allMeetings.length ? w.allMeetings : w.meetings).map((m) => ({
             label: titleOf(m.meeting_name || m.meeting_id),
             value: m.meeting_id,
           }))}
@@ -182,7 +182,11 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
             const overdue = item.status !== "done" && item.due_date && item.due_date < today;
             const meta = STATUS_META[item.status] || STATUS_META.pending;
             const meetingName = item.meeting_id
-              ? titleOf(w.meetings.find((m) => m.meeting_id === item.meeting_id)?.meeting_name || item.meeting_id)
+              ? titleOf(
+                  (w.allMeetings.find((m) => m.meeting_id === item.meeting_id) ||
+                    w.meetings.find((m) => m.meeting_id === item.meeting_id))
+                    ?.meeting_name || item.meeting_id,
+                )
               : "";
             return (
               <div key={item.item_id} className={item.status === "done" ? "action-row is-done" : "action-row"}>

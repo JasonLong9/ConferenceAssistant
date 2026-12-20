@@ -44,7 +44,7 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
   const [result, setResult] = useState<Result>();
   const [task, setTask] = useState<Task>();
   const [versions, setVersions] = useState<Task[]>([]);
-  const [selectedTaskId, setSelectedTaskId] = useState<string>("");
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [missing, setMissing] = useState("");
   const [url, setUrl] = useState("");
   const [mediaError, setMediaError] = useState(false);
@@ -85,8 +85,9 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
   const [active, setActive] = useState(-1);
   const player = useRef<HTMLAudioElement>(null);
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
-  const name = titleOf(w.meetings.find((m) => m.meeting_id === id)?.meeting_name || id);
-  const currentMeeting = w.meetings.find((m) => m.meeting_id === id);
+  const currentMeeting =
+    w.allMeetings.find((m) => m.meeting_id === id) || w.meetings.find((m) => m.meeting_id === id);
+  const name = titleOf(currentMeeting?.meeting_name || id);
   const request = w.request;
 
   function beginEditMinutes() {
@@ -133,8 +134,10 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
       const a = document.createElement("a");
       a.href = href;
       a.download = `${name}.${format}`;
+      document.body.appendChild(a);
       a.click();
-      URL.revokeObjectURL(href);
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(href), 1000);
       void message.success(`已导出 ${format.toUpperCase()} 文件`);
     } catch (e) {
       void message.error(e instanceof Error ? e.message : "导出失败");
@@ -174,9 +177,11 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
       }
       if (!signal.aborted) setVersions(list);
       let latest: Task | undefined;
-      if (selectedTaskId) {
-        latest = list.find((item) => item.task_id === selectedTaskId);
-        if (!latest) {
+      if (selectedTaskId !== null) {
+        latest = selectedTaskId
+          ? list.find((item) => item.task_id === selectedTaskId)
+          : list[0];
+        if (!latest && selectedTaskId) {
           const response = await request("/api/process/tasks/" + encodeURIComponent(selectedTaskId), { signal });
           if (response.ok) latest = await response.json();
         }
@@ -362,7 +367,7 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
           {onRename && !w.scoped && (
             <Button
               icon={<EditOutlined />}
-              onClick={() => onRename(id, w.meetings.find((m) => m.meeting_id === id)?.meeting_name || id)}
+              onClick={() => onRename(id, currentMeeting?.meeting_name || id)}
             >
               重命名
             </Button>

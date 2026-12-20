@@ -259,6 +259,17 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                            date_to: Optional[str] = Query(default=None, max_length=16)):
         if not hasattr(service, "list_meetings"):
             raise HTTPException(status_code=503, detail="meeting pagination unavailable in this mode")
+        for label, value in (("date_from", date_from), ("date_to", date_to)):
+            if value:
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+                    raise HTTPException(status_code=422, detail=f"{label} must be YYYY-MM-DD")
+                try:
+                    from datetime import datetime
+                    datetime.strptime(value, "%Y-%m-%d")
+                except ValueError as exc:
+                    raise HTTPException(status_code=422, detail=f"{label} is not a valid calendar date") from exc
+        if date_from and date_to and date_from > date_to:
+            raise HTTPException(status_code=422, detail="date_from must not be after date_to")
         has_filters = any(v is not None and v != "" for v in (archived, starred, tag, date_from, date_to))
         try:
             if has_filters:

@@ -267,6 +267,8 @@ def export_pdf(
         root = Path(tmp)
         html_path = root / "meeting.html"
         pdf_path = root / "meeting.pdf"
+        profile_dir = root / "profile"
+        profile_dir.mkdir(exist_ok=True)
         html_path.write_text(markup, encoding="utf-8")
         subprocess.run(
             [
@@ -274,6 +276,7 @@ def export_pdf(
                 "--headless=new",
                 "--disable-gpu",
                 "--no-sandbox",
+                f"--user-data-dir={profile_dir}",
                 "--no-pdf-header-footer",
                 f"--print-to-pdf={pdf_path}",
                 html_path.as_uri(),

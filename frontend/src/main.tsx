@@ -50,7 +50,9 @@ const suggestions = [
 
 function formatMeetingTime(value?: string) {
   if (!value) return "查看会议详情";
-  const parsed = new Date(value.includes("T") ? value : value.replace(" ", "T"));
+  const iso = value.includes("T") ? value : value.replace(" ", "T");
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/.test(iso) ? iso : `${iso}Z`;
+  const parsed = new Date(normalized);
   if (Number.isNaN(parsed.getTime())) return "查看会议详情";
   return parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
 }
@@ -360,7 +362,10 @@ function Assistant({
     input.current?.focus();
   };
   const scopeLabel = scope
-    ? titleOf(w.meetings.find((m) => m.meeting_id === scope)?.meeting_name || scope)
+    ? titleOf(
+        (w.allMeetings.find((m) => m.meeting_id === scope) || w.meetings.find((m) => m.meeting_id === scope))
+          ?.meeting_name || scope,
+      )
     : "全部授权会议";
   return (
     <section className="panel assistant">
@@ -415,7 +420,7 @@ function Assistant({
           prefix={<FolderOpenOutlined />}
           value={w.meeting || undefined}
           loading={w.loadingMeetings}
-          options={w.meetings.map((m) => ({
+          options={(w.allMeetings.length ? w.allMeetings : w.meetings).map((m) => ({
             label: titleOf(m.meeting_name || m.meeting_id),
             value: m.meeting_id,
           }))}
@@ -917,6 +922,7 @@ function App() {
       >
         <Select
           mode="tags"
+          placement="topLeft"
           style={{ width: "100%" }}
           maxCount={12}
           placeholder="输入标签后按回车，如：周会、财务、Q4"

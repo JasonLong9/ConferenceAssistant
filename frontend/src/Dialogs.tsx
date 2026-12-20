@@ -252,7 +252,11 @@ export function Capture({
     setFileError(error);
     w.setFile(error ? undefined : file);
   }
-  const sameName = !submitted && w.meetings.some((item) => item.meeting_id === w.uploadMeeting.trim());
+  const sameName =
+    !submitted &&
+    (w.allMeetings.length ? w.allMeetings : w.meetings).some(
+      (item) => item.meeting_id === w.uploadMeeting.trim(),
+    );
   return (
     <Modal
       open={!!mode && !w.authOpen}

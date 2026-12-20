@@ -7,6 +7,7 @@ import re
 import sqlite3
 import time
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Optional
 
@@ -105,9 +106,19 @@ def _guess_owner(text: str) -> str:
 
 def _validate_due_date(value: Optional[str]) -> str:
     cleaned = (value or "").strip()
-    if cleaned and not _DATE_RE.fullmatch(cleaned):
+    if not cleaned:
+        return ""
+    if not _DATE_RE.fullmatch(cleaned):
         raise ValueError("due_date must be YYYY-MM-DD or empty")
+    try:
+        datetime.strptime(cleaned, "%Y-%m-%d")
+    except ValueError as exc:
+        raise ValueError("due_date is not a valid calendar date") from exc
     return cleaned
+
+
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class WorkspaceMetaStore:
@@ -194,10 +205,9 @@ class WorkspaceMetaStore:
 
     def all_tags(self) -> list[str]:
         with self._connect() as db:
-            rows = db.execute("SELECT tags_json FROM meeting_meta WHERE archived=0").fetchall()
-            all_rows = db.execute("SELECT tags_json FROM meeting_meta").fetchall() if not rows else rows
+            rows = db.execute("SELECT tags_json FROM meeting_meta").fetchall()
         tags = set()
-        for row in all_rows:
+        for row in rows:
             for item in _parse_json_list(row["tags_json"]):
                 if isinstance(item, str) and item.strip():
                     tags.add(item.strip())
@@ -242,12 +252,13 @@ class WorkspaceMetaStore:
             clauses.append("meeting_id=?")
             params.append(meeting_id.strip())
         if owner is not None and owner.strip():
-            pattern = f"%{owner.strip().casefold()}%"
-            clauses.append("LOWER(owner) LIKE ?")
+            pattern = f"%{_escape_like(owner.strip().casefold())}%"
+            clauses.append("LOWER(owner) LIKE ? ESCAPE '\\\\'" if self.mysql_dsn else "LOWER(owner) LIKE ? ESCAPE '\\'")
             params.append(pattern)
         if query is not None and query.strip():
-            pattern = f"%{query.strip().casefold()}%"
-            clauses.append("(LOWER(title) LIKE ? OR LOWER(owner) LIKE ? OR LOWER(meeting_id) LIKE ?)")
+            pattern = f"%{_escape_like(query.strip().casefold())}%"
+            esc = "ESCAPE '\\\\'" if self.mysql_dsn else "ESCAPE '\\'"
+            clauses.append(f"(LOWER(title) LIKE ? {esc} OR LOWER(owner) LIKE ? {esc} OR LOWER(meeting_id) LIKE ? {esc})")
             params.extend((pattern, pattern, pattern))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         sql = (

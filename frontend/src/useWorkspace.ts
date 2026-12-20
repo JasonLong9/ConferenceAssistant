@@ -195,6 +195,7 @@ export function useWorkspace() {
   const [meeting, setMeeting] = useState("");
   const [uploadMeeting, setUploadMeeting] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [allMeetings, setAllMeetings] = useState<Meeting[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
   const [archivedFilter, setArchivedFilter] = useState<"active" | "archived" | "all">("active");
   const [starredOnly, setStarredOnly] = useState(false);
@@ -301,6 +302,27 @@ export function useWorkspace() {
       if (!controller.signal.aborted) throw error;
     } finally {
       if (meetingRequest.current === controller) setLoadingMeetings(false);
+    }
+  }
+
+  async function loadAllMeetings() {
+    if (!access || scoped) return;
+    try {
+      const collected: Meeting[] = [];
+      let cur: string | null = null;
+      for (let i = 0; i < 5; i++) {
+        const params = new URLSearchParams({ limit: "100" });
+        if (cur) params.set("cursor", cur);
+        const page = await readJson<{ meetings: Meeting[]; next_cursor: string | null }>(
+          await request(`/api/agent/meetings/page?${params}`),
+        );
+        collected.push(...page.meetings);
+        cur = page.next_cursor;
+        if (!cur) break;
+      }
+      setAllMeetings(collected);
+    } catch {
+      // Non-blocking; filtered library list remains available.
     }
   }
 
@@ -472,6 +494,7 @@ export function useWorkspace() {
 
   useEffect(() => {
     if (access && !scoped) {
+      void loadAllMeetings();
       void loadRecentTasks(true);
       void loadTags();
       void refreshBackupState();
@@ -559,6 +582,14 @@ export function useWorkspace() {
     setScoped(false);
     setAuthName("");
     setMeetings([]);
+    setAllMeetings([]);
+    setActions([]);
+    setAllTags([]);
+    setArchivedFilter("active");
+    setStarredOnly(false);
+    setTagFilter("");
+    setDateFrom("");
+    setDateTo("");
     setCompletedUpload(undefined);
     setLibrarySearch("");
     setMeeting("");
@@ -606,6 +637,7 @@ export function useWorkspace() {
       const name = (targetMeeting ?? uploadMeeting).trim();
       setCompletedUpload({ name, taskId: id });
       await loadMeetings(undefined, librarySearch);
+      void loadAllMeetings();
     }
     void loadRecentTasks(false);
   }
@@ -720,14 +752,12 @@ export function useWorkspace() {
         const body = new FormData();
         body.append("expected_parts", String(allForSession.length));
         const res = await request(`${base}/finalize`, { method: "POST", body });
-        if (res.ok) {
-          const result = await res.json();
-          await clearSessionBackup(sessionId);
-          setUploadMeeting(chunks[0].meetingId);
-          setTaskId(result.task_id);
-          setMeeting(chunks[0].meetingId);
-          await follow(result.task_id, chunks[0].meetingId);
-        }
+        const result = await readJson<{ task_id: string }>(res);
+        await clearSessionBackup(sessionId);
+        setUploadMeeting(chunks[0].meetingId);
+        setTaskId(result.task_id);
+        setMeeting(chunks[0].meetingId);
+        await follow(result.task_id, chunks[0].meetingId);
       }
       await refreshBackupState();
     } catch (e) {
@@ -942,6 +972,9 @@ export function useWorkspace() {
     setMeetings((previous) =>
       previous.map((item) => (item.meeting_id === meetingId ? { ...item, ...updated } : item)),
     );
+    setAllMeetings((previous) =>
+      previous.map((item) => (item.meeting_id === meetingId ? { ...item, ...updated } : item)),
+    );
     return updated;
   }
 
@@ -955,6 +988,9 @@ export function useWorkspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       }),
+    );
+    setAllMeetings((previous) =>
+      previous.map((item) => (item.meeting_id === meetingId ? { ...item, ...updated } : item)),
     );
     setMeetings((previous) => {
       const next = previous.map((item) => (item.meeting_id === meetingId ? { ...item, ...updated } : item));
@@ -1026,6 +1062,7 @@ export function useWorkspace() {
     });
     if (!res.ok && res.status !== 204) await readJson(res);
     setMeetings((previous) => previous.filter((item) => item.meeting_id !== meetingId));
+    setAllMeetings((previous) => previous.filter((item) => item.meeting_id !== meetingId));
     setActions((previous) => previous.filter((item) => item.meeting_id !== meetingId));
     if (meeting.trim() === meetingId) {
       setMeeting("");
@@ -1095,6 +1132,7 @@ export function useWorkspace() {
     void loadMeetings(more ? (nextMeetingCursor ?? undefined) : undefined).catch((e) =>
       setError(friendly(e)),
     );
+    if (!more) void loadAllMeetings();
   }
 
   function resetTask() {
@@ -1138,6 +1176,7 @@ export function useWorkspace() {
     meeting,
     setMeeting,
     meetings,
+    allMeetings,
     renameMeeting,
     updateMeetingMeta,
     deleteMeeting,

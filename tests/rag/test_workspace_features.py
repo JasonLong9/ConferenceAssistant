@@ -125,6 +125,30 @@ class WorkspaceFeaturesTests(unittest.TestCase):
         self.assertEqual(self.api.delete(f"/api/actions/{item_id}").status_code, 204)
         self.assertEqual(self.api.delete(f"/api/actions/{item_id}").status_code, 404)
 
+    def test_invalid_dates_and_like_wildcards_are_handled_safely(self):
+        # Invalid calendar dates return 422 instead of silently passing regex.
+        self.assertEqual(
+            self.api.post("/api/actions", json={"title": "任务", "due_date": "2026-02-30"}).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.api.get("/api/agent/meetings/page?date_from=2026-13-01").status_code,
+            422,
+        )
+        self.assertEqual(
+            self.api.get("/api/agent/meetings/page?date_from=2026-12-20&date_to=2026-12-10").status_code,
+            422,
+        )
+        # Wildcards in search query match literally, not all rows.
+        self.api.post("/api/actions", json={"title": "普通待办", "owner": "市场部"})
+        self.api.post("/api/actions", json={"title": "完成100%测试", "owner": "测试组"})
+        hits = self.api.get("/api/actions?q=100%25").json()["items"]
+        self.assertEqual(len(hits), 1)
+        self.assertIn("100%", hits[0]["title"])
+        # all_tags includes tags from archived meetings too.
+        self.api.patch("/api/agent/meetings/m2/meta", json={"archived": True, "tags": ["归档标签"]})
+        self.assertIn("归档标签", self.api.get("/api/agent/meetings/tags").json()["tags"])
+
     def test_edit_minutes_preserves_transcript_and_exports_docx_and_pdf(self):
         tid, path = self._seed_task_result("m1")
         edit = self.api.put(f"/api/process/tasks/{tid}/minutes", json={
