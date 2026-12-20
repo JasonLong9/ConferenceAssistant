@@ -23,10 +23,11 @@ type Source = {
   start_time: number | null;
   end_time: number | null;
   audio_task_id?: string;
+  task_id?: string;
   line_start?: number;
   line_end?: number;
 };
-export type AudioLocation = { taskId: string; start: number };
+export type AudioLocation = { taskId: string; start?: number; line?: number };
 export type Answer = {
   status: string;
   answer: string;
@@ -40,6 +41,7 @@ export type Answer = {
 export type Turn = {
   turn_id: string;
   meeting_id: string;
+  task_id?: string | null;
   question: string;
   status: string;
   answer: string;
@@ -192,7 +194,19 @@ export function useWorkspace() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
 
-  const [meeting, setMeeting] = useState("");
+  const [meeting, setMeetingValue] = useState("");
+  const [qaTaskId, setQaTaskId] = useState("");
+  function setMeeting(id: string, taskId = "") {
+    if (id === meeting && taskId === qaTaskId) return;
+    askRequest.current?.abort();
+    historyRequest.current?.abort();
+    setAsking(false);
+    setMeetingValue(id);
+    setQaTaskId(taskId);
+    setTurns([]);
+    setAnswer(undefined);
+    setAnswerQuestion("");
+  }
   const [uploadMeeting, setUploadMeeting] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [allMeetings, setAllMeetings] = useState<Meeting[]>([]);
@@ -394,7 +408,7 @@ export function useWorkspace() {
     }
   }
 
-  async function loadHistory(scope: string) {
+  async function loadHistory(scope: string, taskId: string) {
     if (!access) return;
     historyRequest.current?.abort();
     const controller = new AbortController();
@@ -402,13 +416,15 @@ export function useWorkspace() {
     setLoadingHistory(true);
     try {
       const params = new URLSearchParams({ limit: "50" });
+      params.set("task_id", taskId);
       if (scope.trim()) params.set("meeting_id", scope.trim());
       const result = await readJson<{ turns: Turn[] }>(
         await request(`/api/agent/history?${params}`, { signal: controller.signal }),
       );
       if (controller.signal.aborted) return;
-      setTurns(result.turns);
-      const last = result.turns[result.turns.length - 1];
+      const matching = result.turns.filter((turn) => (turn.task_id || "") === taskId);
+      setTurns(matching);
+      const last = matching[matching.length - 1];
       if (last) {
         setAnswer({
           status: last.status,
@@ -502,9 +518,9 @@ export function useWorkspace() {
   }, [access, token, scoped]);
 
   useEffect(() => {
-    if (access) void loadHistory(meeting);
+    if (access) void loadHistory(meeting, qaTaskId);
     return () => historyRequest.current?.abort();
-  }, [access, token, meeting]);
+  }, [access, token, meeting, qaTaskId]);
 
   async function login(byToken: boolean, local?: { username: string; password: string }) {
     if (signing) return;
@@ -880,7 +896,7 @@ export function useWorkspace() {
     setAnswerQuestion(trimmed);
     setAskedMeeting(scope);
     const history = turns
-      .filter((turn) => turn.meeting_id === scope && turn.status === "answered" && turn.answer)
+      .filter((turn) => turn.meeting_id === scope && (turn.task_id || "") === qaTaskId && turn.status === "answered" && turn.answer)
       .slice(-4)
       .map((turn) => ({ question: turn.question, answer: turn.answer.slice(0, 1200) }));
     try {
@@ -889,7 +905,7 @@ export function useWorkspace() {
           signal: controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: trimmed, meeting_id: scope || null, history }),
+          body: JSON.stringify({ question: trimmed, meeting_id: scope || null, task_id: qaTaskId || null, history }),
         }),
       );
       if (!controller.signal.aborted) {
@@ -897,6 +913,7 @@ export function useWorkspace() {
         const turn: Turn = {
           turn_id: result.turn_id || `local-${Date.now()}`,
           meeting_id: scope,
+          task_id: qaTaskId || null,
           question: trimmed,
           status: result.status,
           answer: result.answer,
@@ -918,6 +935,7 @@ export function useWorkspace() {
           {
             turn_id: `err-${Date.now()}`,
             meeting_id: scope,
+            task_id: qaTaskId || null,
             question: trimmed,
             status: "error",
             answer: "",
@@ -948,7 +966,7 @@ export function useWorkspace() {
 
   async function clearHistory() {
     try {
-      const params = new URLSearchParams({ meeting_id: meeting.trim() });
+      const params = new URLSearchParams({ meeting_id: meeting.trim(), task_id: qaTaskId });
       const res = await request(`/api/agent/history?${params}`, { method: "DELETE" });
       if (!res.ok) await readJson(res);
       setTurns([]);
@@ -1175,6 +1193,7 @@ export function useWorkspace() {
     askedMeeting,
     meeting,
     setMeeting,
+    qaTaskId,
     meetings,
     allMeetings,
     renameMeeting,

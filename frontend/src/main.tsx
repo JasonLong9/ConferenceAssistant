@@ -340,7 +340,7 @@ function Assistant({
     void w.ask();
   };
   const scope = w.meeting.trim();
-  const visibleTurns = w.turns.filter((turn) => turn.meeting_id === scope);
+  const visibleTurns = w.turns.filter((turn) => turn.meeting_id === scope && (turn.task_id || "") === w.qaTaskId);
   const showResponse = full && (w.asking || visibleTurns.length > 0 || w.loadingHistory);
   const conversation = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -437,6 +437,10 @@ function Assistant({
             </>
           )}
         />
+      )}
+      {w.qaTaskId && (
+        <Alert type="info" showIcon message="正在针对所选会议版本提问"
+          action={<Button size="small" onClick={() => w.setMeeting(w.meeting)}>切回最新版本</Button>} />
       )}
       {showResponse ? (
         <div className="conversation thread" aria-live="polite" ref={conversation}>
@@ -637,8 +641,8 @@ function App() {
       setPending(null);
     }
   }, [w.authOpen, w.access, pending, w.scoped]);
-  const open = (id: string) => {
-    w.setMeeting(id);
+  const open = (id: string, taskId = "") => {
+    w.setMeeting(id, taskId);
     change("AI 问答");
   };
   const answerPosition = useRef(0);
@@ -873,7 +877,7 @@ function App() {
             w={w}
             id={detail}
             audioLocation={audioLocation}
-            ask={() => open(detail)}
+            ask={(taskId) => open(detail, taskId)}
             onRename={openRename}
             onDelete={(id) => void handleDelete(id)}
           />

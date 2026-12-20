@@ -19,8 +19,8 @@ import { Spark } from "./Artwork";
 import { clock, readable, titleOf, transcriptLines, voice } from "./display";
 import type { AudioLocation, Workspace } from "./useWorkspace";
 
-type Segment = { text: string; start?: number; end?: number; speaker_id?: string; recovered_from_overlap?: boolean };
-type Note = { text: string; segments: number[] };
+type Segment = { text: string; start?: number; end?: number; line_start?: number; line_end?: number; speaker_id?: string; recovered_from_overlap?: boolean };
+type Note = { text: string; segments: number[]; manual?: boolean };
 type Result = {
   meeting_id: string;
   segments: Segment[];
@@ -28,7 +28,7 @@ type Result = {
   summary: string;
   summary_kind?: string;
   minutes?: Record<string, Note[]>;
-  minutes_coverage?: { incomplete: number[][] };
+  minutes_coverage?: { incomplete: number[][]; edited?: boolean };
   has_audio: boolean;
 };
 type Task = { task_id: string; created_at: number };
@@ -36,7 +36,7 @@ type Task = { task_id: string; created_at: number };
 export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }: {
   w: Workspace;
   id: string;
-  ask: () => void;
+  ask: (taskId?: string) => void;
   audioLocation?: AudioLocation;
   onRename?: (id: string, currentName: string) => void;
   onDelete?: (id: string) => void;
@@ -167,6 +167,8 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
       setMissing("");
       setMediaError(false);
       setEditingMinutes(false);
+      setTask(undefined);
+      setResult(undefined);
       let list: Task[] = [];
       try {
         const params = new URLSearchParams({ meeting_id: id, status: "succeeded", limit: "20" });
@@ -286,10 +288,15 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
       jump(pendingJump.current.index, pendingJump.current.play);
       return;
     }
-    if (!audioLocation || !player.current) return;
+    if (!audioLocation || !player.current || audioLocation.start == null) return;
     const index = segments.findIndex((segment) => segment.start === audioLocation.start);
     if (index >= 0) jump(index);
   }
+  useEffect(() => {
+    if (audioLocation?.line == null || task?.task_id !== audioLocation.taskId) return;
+    const index = segments.findIndex((segment) => segment.line_start === audioLocation.line);
+    if (index >= 0) jump(index);
+  }, [result, audioLocation, task?.task_id]);
   function noteSources(indices: number[]) {
     const targets = indices.map((n) => lineLabels.has(n) ? n : lines.find((line) => line.index >= n)?.index);
     return [...new Set(targets)].map((n) => n != null && (
@@ -386,7 +393,7 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
               </Button>
             </Popconfirm>
           )}
-          <Button type="primary" icon={<MessageOutlined />} onClick={ask}>
+          <Button type="primary" icon={<MessageOutlined />} disabled={!task || !result} onClick={() => ask(task?.task_id)}>
             就这场会议提问
           </Button>
         </div>
@@ -515,7 +522,8 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
                           {(name === "要点" && !showAllHighlights ? items.slice(0, 8) : items).map((item, i) => (
                             <li key={i}>
                               {readable(item.text)}{" "}
-                              {noteSources(item.segments.slice(0, 4))}
+                              {item.manual && <span className="muted">（人工补充，未核验原文）</span>}
+                              {!item.manual && noteSources(item.segments.slice(0, 4))}
                               {item.segments.length > 4 && (
                                 <details className="note-sources">
                                   <summary>另有 {item.segments.length - 4} 处原文</summary>
@@ -551,9 +559,12 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
             {!!result.minutes_coverage?.incomplete.length && !notice && (
               <Alert type="info" showIcon message="已保留生成的纪要。部分录音仍待整理。" />
             )}
+            {result.minutes_coverage?.edited && (
+              <Alert type="info" showIcon message="此纪要包含人工编辑。AI 问答依据原始会议记录，人工补充会标明未核验。" />
+            )}
             <Popconfirm
               title={result.summary_kind === "ai" && !result.minutes_coverage?.incomplete.length ? "重新整理会议纪要？" : "生成 AI 会议纪要？"}
-              description="会将这场会议的文字发送至已配置的 AI 服务。"
+              description={result.minutes_coverage?.edited ? "重新整理会替换当前人工编辑内容，并调用 AI 服务。" : "会将这场会议的文字发送至已配置的 AI 服务。"}
               onConfirm={() => createNotes(result.summary_kind === "ai" && !result.minutes_coverage?.incomplete.length)}
             >
               <Button loading={creating}>{result.summary_kind !== "ai" ? "生成 AI 纪要" : result.minutes_coverage?.incomplete.length ? "重试整理纪要" : "重新整理纪要"}</Button>

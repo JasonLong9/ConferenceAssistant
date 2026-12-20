@@ -61,8 +61,8 @@ class WorkspaceFeaturesTests(unittest.TestCase):
             self.service, object(), processing_store=self.store, workspace_meta=self.meta
         ))
 
-    def _seed_task_result(self, meeting_id="m1"):
-        tid = self.store.submit_file(meeting_id, "notes.txt", b"line1\nline2")
+    def _seed_task_result(self, meeting_id="m1", content=b"line1\nline2"):
+        tid = self.store.submit_file(meeting_id, "notes.txt", content)
         self.store.claim("worker")
         payload = {
             "meeting_id": meeting_id,
@@ -163,6 +163,9 @@ class WorkspaceFeaturesTests(unittest.TestCase):
         self.assertEqual(saved["transcript"], "市场部下周五提交报告\n设计部月底提交图册")
         self.assertEqual(saved["minutes"]["要点"][0]["text"], "人工修订要点")
         self.assertTrue(saved["minutes_coverage"]["edited"])
+        self.assertEqual(saved["minutes"]["决定"][0]["segments"], [])
+        self.assertTrue(saved["minutes"]["决定"][0]["manual"])
+        self.assertEqual(saved["source_minutes"]["待办"][0]["text"], "市场部下周五提交报告")
 
         docx_bytes = export_docx("示例会议", saved, include_transcript=True)
         with zipfile.ZipFile(io.BytesIO(docx_bytes)) as zf:
@@ -180,6 +183,32 @@ class WorkspaceFeaturesTests(unittest.TestCase):
             self.skipTest("headless browser unavailable")
         self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
         self.assertGreater(len(pdf_bytes), 1000)
+
+    def test_version_questions_and_manual_edits_never_use_other_version_or_false_reference(self):
+        old, _ = self._seed_task_result()
+        new, path = self._seed_task_result(content=b"revision")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["segments"][0]["text"] = "市场部周二提交报告"
+        payload["minutes"]["待办"][0]["text"] = "市场部周二提交报告"
+        path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        question = "有哪些待办事项和负责人？"
+        def ask(task):
+            response = self.api.post("/api/agent/ask", json={"meeting_id": "m1", "task_id": task, "question": question})
+            self.assertEqual(response.status_code, 200)
+            return response.json()
+        self.assertIn("下周五", ask(old)["answer"])
+        self.assertIn("周二", ask(new)["answer"])
+        edit = self.api.put(f"/api/process/tasks/{old}/minutes", json={
+            "minutes": {"待办": [{"text": "市场部周三休假", "segments": [0]}]}
+        })
+        self.assertEqual(edit.json()["minutes"]["待办"][0]["segments"], [])
+        self.assertIn("下周五", ask(old)["answer"])
+        self.assertNotIn("休假", ask(old)["answer"])
+        other = self.api.post("/api/agent/ask", json={"meeting_id": "m2", "task_id": old, "question": question})
+        self.assertEqual(other.status_code, 404)
+        history = self.api.get("/api/agent/history", params={"meeting_id": "m1", "task_id": new}).json()["turns"]
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["task_id"], new)
 
 
 if __name__ == "__main__":

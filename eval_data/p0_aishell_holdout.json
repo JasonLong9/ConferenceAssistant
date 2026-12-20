@@ -1,0 +1,31 @@
+{
+  "dataset": "AISHELL-4 official test/S_R004S03C01",
+  "audio_source": "https://huggingface.co/datasets/AISHELL/AISHELL-4/resolve/main/test/wav/S_R004S03C01.flac",
+  "reference_source": "https://huggingface.co/datasets/AISHELL/AISHELL-4/resolve/main/test/TextGrid/S_R004S03C01.TextGrid",
+  "start_seconds": 1700,
+  "end_seconds": 2327.119,
+  "description": "未用于历史调参的真实角色模拟会议，冻结最后约10分27秒，3位发言者。人工标注原文只用于评测，不提供给系统。以下为本次独立核对的明确要求；条目按事实计数，允许合并但不能遗漏必要信息。",
+  "decisions": [
+    {"fact": "各部门每日特价商品放到超市门口醒目展示", "source_seconds": [2084.34, 2135.31]},
+    {"fact": "本季度销售至少维持上季度水平，争取增长", "source_seconds": [2241.58, 2264.81]}
+  ],
+  "actions": [
+    {"fact": "各部门整理新项目方案并讨论跨部门合作", "source_seconds": [2038.64, 2083.65]},
+    {"fact": "各部门负责特价商品展示并提醒员工及时巡查", "source_seconds": [2084.34, 2135.31]},
+    {"fact": "员工主动服务客户，及时回答产品疑问", "source_seconds": [2136.23, 2149.79]},
+    {"fact": "注意商品标签，避免错贴造成结账纠纷", "source_seconds": [2149.88, 2171.93]},
+    {"fact": "各部门开展员工培训，提升安全意识", "source_seconds": [2176.69, 2205.78]},
+    {"fact": "各区域负责人及时收回遗留小推车到指定区域", "source_seconds": [2205.96, 2241.13]},
+    {"fact": "遇到问题及时向主管报告并说明原因", "source_seconds": [2264.91, 2306.15]}
+  ],
+  "negative_controls": [
+    "乳制品买赠、免费试吃属于部门建议，未明确作为当场决定",
+    "连续三个月销售靠后的商品淘汰属于已有部门做法，不能当成新表决"
+  ],
+  "questions": [
+    {"question": "会议决定接下来干什么？", "expected": ["特价", "标签", "培训", "推车", "汇报"]},
+    {"question": "主管对遗留购物小推车有什么要求？", "expected": ["及时", "区域", "使用"]},
+    {"question": "乳制品的两个保质期大概是多少？", "expected": ["四十", "四十五", "二十"]},
+    {"question": "会议确定了多少万元的促销预算？", "expected": [], "refuse": true}
+  ]
+}

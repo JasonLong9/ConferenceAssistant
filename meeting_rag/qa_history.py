@@ -85,7 +85,11 @@ class QAHistoryStore:
         evidence_reason = result.get("evidence_reason")
         if evidence_reason is not None:
             evidence_reason = str(evidence_reason)[:2000]
-        sources_json = json.dumps(sources, ensure_ascii=False)
+        # Keep the existing schema and remain compatible with earlier rows
+        # containing a plain list of sources.
+        task_id = result.get("task_id")
+        sources_json = json.dumps({"sources": sources, "task_id": task_id} if task_id else sources,
+                                  ensure_ascii=False)
         with self._connect() as db:
             db.execute(
                 """INSERT INTO qa_turns
@@ -100,21 +104,32 @@ class QAHistoryStore:
             "status": status,
             "answer": answer,
             "sources": sources,
+            "task_id": task_id,
             "evidence_reason": evidence_reason,
             "created_at": created_at,
         }
 
-    def list_turns(self, username: str, meeting_id: str = "", *, limit: int = 50) -> list[dict[str, Any]]:
+    def _task_filter(self, task_id):
+        if task_id is None:
+            return "", []
+        value = "JSON_EXTRACT(sources_json, '$.task_id')"
+        if self.mysql_dsn:
+            value = "JSON_UNQUOTE(" + value + ")"
+        return f" AND COALESCE({value}, '')=?", [task_id]
+
+    def list_turns(self, username: str, meeting_id: str = "", *, limit: int = 50,
+                   task_id: Optional[str] = None) -> list[dict[str, Any]]:
         limit = max(1, min(int(limit), 100))
         scope = (meeting_id or "").strip()
+        task_filter, args = self._task_filter(task_id)
         with self._connect() as db:
             rows = db.execute(
-                """SELECT turn_id, meeting_id, question, status, answer, sources_json, evidence_reason, created_at
+                f"""SELECT turn_id, meeting_id, question, status, answer, sources_json, evidence_reason, created_at
                    FROM qa_turns
-                   WHERE username=? AND meeting_id=?
+                   WHERE username=? AND meeting_id=? {task_filter}
                    ORDER BY created_at DESC, turn_id DESC
                    LIMIT ?""",
-                (username, scope, limit),
+                (username, scope, *args, limit),
             ).fetchall()
         turns = []
         for row in reversed(rows):
@@ -122,6 +137,9 @@ class QAHistoryStore:
                 sources = json.loads(row["sources_json"] or "[]")
             except (TypeError, ValueError):
                 sources = []
+            task_id = sources.get("task_id") if isinstance(sources, dict) else None
+            if isinstance(sources, dict):
+                sources = sources.get("sources", [])
             turns.append({
                 "turn_id": row["turn_id"],
                 "meeting_id": row["meeting_id"],
@@ -129,6 +147,7 @@ class QAHistoryStore:
                 "status": row["status"],
                 "answer": row["answer"],
                 "sources": sources,
+                "task_id": task_id,
                 "evidence_reason": row["evidence_reason"],
                 "created_at": row["created_at"],
             })
@@ -142,14 +161,16 @@ class QAHistoryStore:
             )
             return result.rowcount > 0
 
-    def delete_turns(self, username: str, meeting_id: Optional[str] = None) -> int:
+    def delete_turns(self, username: str, meeting_id: Optional[str] = None,
+                     *, task_id: Optional[str] = None) -> int:
+        task_filter, args = self._task_filter(task_id)
         with self._connect() as db:
             if meeting_id is None:
-                result = db.execute("DELETE FROM qa_turns WHERE username=?", (username,))
+                result = db.execute("DELETE FROM qa_turns WHERE username=?" + task_filter, (username, *args))
             else:
                 result = db.execute(
-                    "DELETE FROM qa_turns WHERE username=? AND meeting_id=?",
-                    (username, meeting_id.strip()),
+                    "DELETE FROM qa_turns WHERE username=? AND meeting_id=?" + task_filter,
+                    (username, meeting_id.strip(), *args),
                 )
             return result.rowcount
 

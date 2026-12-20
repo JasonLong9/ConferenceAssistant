@@ -127,6 +127,12 @@ export function ResponseText({
               跳到录音 {clock(s.start_time)}
             </button>
           )}
+          {openAudio && s.task_id && s.line_start != null && (
+            <button className="link citation-audio" onClick={() => openAudio(s.meeting_id, {
+              taskId: s.task_id!,
+              line: s.line_start!,
+            })}>定位原文</button>
+          )}
         </details>
       ))}
       {sources.length > 3 && <button className="link more-sources" aria-expanded={expanded}

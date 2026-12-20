@@ -80,7 +80,8 @@ def export_docx(
             if not text:
                 continue
             refs = item.get("segments") if isinstance(item.get("segments"), list) else []
-            parts.append(_paragraph_xml(text + _source_labels(refs, segments), bullet=True))
+            suffix = "（人工补充，未核验原文）" if item.get("manual") else _source_labels(refs, segments)
+            parts.append(_paragraph_xml(text + suffix, bullet=True))
     if not has_sections and payload.get("summary"):
         parts.append(_paragraph_xml("会议摘要", style="Heading1", bold=True))
         for line in str(payload["summary"]).splitlines():
@@ -182,7 +183,7 @@ def _render_html(
             continue
         li_html = "".join(
             f"<li>{html.escape(str(item.get('text') or '').strip())}"
-            f"<span class='ref'>{html.escape(_source_labels(item.get('segments') if isinstance(item.get('segments'), list) else [], segments))}</span></li>"
+            f"<span class='ref'>{html.escape('（人工补充，未核验原文）' if item.get('manual') else _source_labels(item.get('segments') if isinstance(item.get('segments'), list) else [], segments))}</span></li>"
             for item in items
             if str(item.get("text") or "").strip()
         )

@@ -40,6 +40,7 @@ class QAHistoryItem(BaseModel):
 class AgentAskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     meeting_id: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    task_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
     history: list[QAHistoryItem] = Field(default_factory=list, max_length=6)
 
 
@@ -94,7 +95,7 @@ def _public_result(state: Dict[str, Any]) -> Dict[str, Any]:
             "speaker_id": d.get("speaker_id"), "start_time": d.get("start_time"),
             "end_time": d.get("end_time"), "content": d.get("content"),
         })
-        sources[-1].update({key: d[key] for key in ("audio_task_id", "line_start", "line_end")
+        sources[-1].update({key: d[key] for key in ("audio_task_id", "task_id", "line_start", "line_end")
                             if d.get(key) is not None})
     claims = []
     for check in checks:
@@ -430,7 +431,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         path = result_file(task)
         if path is None:
             raise HTTPException(status_code=404, detail="result unavailable")
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = display_minutes(json.loads(path.read_text(encoding="utf-8")))
         todos = (payload.get("minutes") or {}).get("待办") or []
         return await asyncio.to_thread(
             meta_or_503().import_from_minutes, payload.get("meeting_id") or task["meeting_id"], todos
@@ -458,6 +459,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
     @app.get("/api/agent/history")
     async def get_history(http: Request,
                           meeting_id: Optional[str] = Query(default=None, max_length=200),
+                          task_id: Optional[str] = Query(default=None, max_length=64),
                           limit: int = Query(default=50, ge=1, le=100)):
         if app.state.qa_history is None:
             return {"turns": []}
@@ -465,15 +467,16 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         target = (meeting_id or "").strip()
         if scope is not None and target and target not in scope:
             raise HTTPException(status_code=404, detail="meeting not found")
-        turns = await asyncio.to_thread(app.state.qa_history.list_turns, current_user(http), target, limit=limit)
+        turns = await asyncio.to_thread(app.state.qa_history.list_turns, current_user(http), target, limit=limit, task_id=task_id)
         return {"turns": turns}
 
     @app.delete("/api/agent/history", status_code=204)
-    async def clear_history(http: Request, meeting_id: Optional[str] = Query(default=None, max_length=200)):
+    async def clear_history(http: Request, meeting_id: Optional[str] = Query(default=None, max_length=200),
+                            task_id: Optional[str] = Query(default=None, max_length=64)):
         if app.state.qa_history is None:
             return
         target = None if meeting_id is None else meeting_id.strip()
-        await asyncio.to_thread(app.state.qa_history.delete_turns, current_user(http), target)
+        await asyncio.to_thread(app.state.qa_history.delete_turns, current_user(http), target, task_id=task_id)
 
     @app.delete("/api/agent/history/{turn_id}", status_code=204)
     async def delete_history_turn(turn_id: str, http: Request):
@@ -491,6 +494,15 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         scope = getattr(http.state, "allowed_meetings", None)
         if scope is not None and request.meeting_id and request.meeting_id not in scope:
             raise HTTPException(status_code=404, detail="meeting not found")
+        selected = None
+        if request.task_id:
+            if not request.meeting_id or processing_store is None:
+                raise HTTPException(status_code=422, detail="select a meeting with its version")
+            task = await asyncio.to_thread(processing_store.get_task, request.task_id)
+            path = result_file(task)
+            if path is None or task["meeting_id"] != request.meeting_id:
+                raise HTTPException(status_code=404, detail="meeting version not found")
+            selected = (task, path)
         if auth is not None:
             from .auth_api import TASK_STREAM_PERMISSIONS
             can_open_audio = TASK_STREAM_PERMISSIONS <= getattr(http.state, "permissions", set())
@@ -518,20 +530,31 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 from .minutes import overview_section
                 section = overview_section(effective_question)
                 if section:
-                    overview = summarize_meeting(request.meeting_id, section, can_open_audio)
+                    overview = summarize_meeting(request.meeting_id, section, can_open_audio, selected)
                     if overview is not None:
                         return overview, effective_question
-            graph = (graph_for(label) if scope is None else
-                     make_graph(label, allowed_meeting_ids=scope))
+            if selected:
+                from .version_search import VersionSearch
+                task, path = selected
+                payload = json.loads(path.read_text(encoding="utf-8"))
+                audio_task = task["task_id"] if can_open_audio and audio_file(processing_store, task) else None
+                corpus = VersionSearch(task["meeting_id"], name, task["task_id"],
+                                       payload["segments"], audio_task, service)
+                graph = factory(corpus, client, scope_label=label + "; selected meeting version")
+            else:
+                graph = (graph_for(label) if scope is None else
+                         make_graph(label, allowed_meeting_ids=scope))
             state = graph.invoke({"question": effective_question, "meeting_id": request.meeting_id,
                                   "retry_count": 0, "status": "running", "trace": []}, {"recursion_limit": 40})
-            if state.get("status") == "answered" and can_open_audio and processing_store is not None:
+            if not selected and state.get("status") == "answered" and can_open_audio and processing_store is not None:
                 attach_audio_sources(state)
             return state, effective_question
 
         try:
             state, effective_question = await asyncio.to_thread(invoke)
             payload = _public_result(state)
+            if request.task_id:
+                payload["task_id"] = request.task_id
             if effective_question != question:
                 payload["effective_question"] = effective_question
             if app.state.qa_history is not None and payload["status"] in {"answered", "abstained"}:
@@ -563,6 +586,16 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             return None
         path = Path(task["result_path"]).resolve()
         return path if path.parent == (processing_store.storage_dir / "results").resolve() and path.is_file() else None
+
+    def display_minutes(payload):
+        if (payload.get("minutes_coverage") or {}).get("edited") and "source_minutes" not in payload:
+            # Earlier versions saved unchecked user-supplied references.
+            for rows in (payload.get("minutes") or {}).values():
+                for row in rows:
+                    row.update(segments=[], manual=True)
+            payload["summary_sources"] = []
+        payload.pop("source_minutes", None)
+        return payload
 
     def latest_result(meeting_id):
         if processing_store is None:
@@ -704,14 +737,21 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             raise ValueError("overview unavailable")
         return notes
 
-    def summarize_meeting(meeting_id, section, can_open_audio):
+    def summarize_meeting(meeting_id, section, can_open_audio, selected=None):
         from .minutes import overview_answer
-        task, path = latest_result(meeting_id)
+        task, path = selected or latest_result(meeting_id)
         if path is None:
             return None
         try:
             payload = json.loads(path.read_text(encoding="utf-8"))
-            if payload.get("summary_kind") == "ai":
+            if (payload.get("minutes_coverage") or {}).get("edited"):
+                # Manual additions are visible in the document, never used as
+                # transcript evidence. Legacy edits have no trusted snapshot.
+                notes = payload.get("source_minutes")
+                if not notes or not notes.get(section):
+                    with minutes_locks[hash(path) % len(minutes_locks)]:
+                        notes = recover_overview(path, path.stat().st_mtime_ns)
+            elif payload.get("summary_kind") == "ai":
                 notes = payload["minutes"]
                 if section in ("决定", "待办") and not notes.get(section):
                     # Older minutes may have omitted this section. Review the complete
@@ -726,7 +766,8 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         except (OSError, ValueError, KeyError):
             return None
         audio_task = task["task_id"] if can_open_audio and audio_file(processing_store, task) else None
-        return overview_answer(meeting_id, payload["segments"], notes, section, audio_task)
+        return overview_answer(meeting_id, payload["segments"], notes, section, audio_task,
+                               task_id=task["task_id"])
 
     def attach_audio_sources(state):
         checked = {item.get("resolved_chunk_id") for item in state.get("citation_checks", []) if item.get("id_valid")}
@@ -894,7 +935,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             raise HTTPException(status_code=409, detail=task.get("error") or "processing failed")
         if task["status"] != "succeeded":
             return {"task_id": task_id, "status": task["status"], "progress": task["progress"]}
-        payload = json.loads(Path(task["result_path"]).read_text(encoding="utf-8"))
+        payload = display_minutes(json.loads(Path(task["result_path"]).read_text(encoding="utf-8")))
         payload["has_audio"] = audio_file(store_or_503(), task) is not None
         _, index_status = await asyncio.to_thread(store_or_503().task_progress, task_id)
         payload["index_status"] = index_status if index_status in {"ready", "failed"} else "pending"
@@ -918,13 +959,14 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 try:
                     notes = generate(client, payload["segments"], coverage=coverage,
                                      previous=(payload["minutes"], payload["minutes_coverage"])
-                                     if previous and not regenerate else None)
+                                     if previous and not regenerate and not (payload.get("minutes_coverage") or {}).get("edited") else None)
                 except Exception:
                     raise HTTPException(status_code=503, detail="minutes unavailable") from None
                 if regenerate and payload.get("summary_kind") == "ai" and coverage["incomplete"]:
                     raise HTTPException(status_code=503, detail="minutes regeneration incomplete")
                 if not previous or len(coverage["incomplete"]) <= len(previous):
                     payload.update(format_notes(notes, payload["segments"], "ai", coverage=coverage))
+                    payload.pop("source_minutes", None)
                     temp = path.with_suffix(f".{uuid.uuid4()}.tmp")
                     try:
                         temp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
@@ -946,6 +988,10 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         with minutes_locks[hash(path) % len(minutes_locks)]:
             payload = json.loads(path.read_text(encoding="utf-8"))
             max_index = len(payload.get("segments") or [])
+            coverage = dict(payload.get("minutes_coverage") or {})
+            if not coverage.get("edited") and payload.get("summary_kind") == "ai":
+                payload["source_minutes"] = payload.get("minutes", {})
+            trusted = payload.get("source_minutes") or {}
             sections: Dict[str, list[dict[str, Any]]] = {}
             for name in SECTIONS:
                 rows = []
@@ -953,13 +999,17 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                     text = item.text.strip()
                     if not text:
                         continue
-                    refs = sorted({i for i in item.segments if 0 <= i < max_index})
-                    rows.append({"text": text, "segments": refs})
+                    original = next((row for row in trusted.get(name, []) if row["text"] == text), None)
+                    if original:
+                        refs = sorted({i for i in original["segments"] if 0 <= i < max_index})
+                        rows.append({"text": text, "segments": refs})
+                    else:
+                        rows.append({"text": text, "segments": [], "manual": True})
                 sections[name] = rows
             payload.update(
                 format_notes(
                     sections, payload.get("segments") or [], "ai",
-                    coverage={"batches": 1, "incomplete": [], "edited": True},
+                    coverage={"batches": 0, "incomplete": [], **coverage, "edited": True},
                 )
             )
             temp = path.with_suffix(f".{uuid.uuid4()}.tmp")
@@ -987,7 +1037,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         path = result_file(task)
         if path is None:
             raise HTTPException(status_code=404, detail="result unavailable")
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = display_minutes(json.loads(path.read_text(encoding="utf-8")))
         meeting_id = payload.get("meeting_id") or task["meeting_id"]
         meeting_name = meeting_id
         try:

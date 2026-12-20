@@ -30,6 +30,24 @@ class BatchMinutesTests(unittest.TestCase):
         self.assertEqual(notes["待办"], [{"text": "业务组提交材料", "segments": [1]}])
         self.assertEqual(client.complete_json.call_count, 3)
 
+    def test_uncovered_action_requires_evidence_in_gap(self):
+        from meeting_rag.minutes import _review_action_gaps
+        rows = [{"text": "会议讨论"} for _ in range(16)]
+        rows[5]["text"] = "请各小组整理交付材料"
+        rows[13]["text"] = "各组会后确认安排"
+        client = Mock()
+        def reply(_, payload):
+            import json
+            data = json.loads(payload)
+            self.assertEqual(data["待核查编号"], [6])
+            return {"要点": [], "决定": [], "待办": [
+                {"内容": "各小组整理交付材料", "依据": [6]},
+                {"内容": "无依据的候选", "依据": [3]},
+            ]}
+        client.complete_json.side_effect = reply
+        self.assertEqual(_review_action_gaps(client, rows, [{"text": "各组确认安排", "segments": [13]}]),
+                         [{"text": "各小组整理交付材料", "segments": [5]}])
+
     def test_dedupe_actions_removes_redundant_same_and_combined_owners(self):
         from meeting_rag.minutes import _dedupe_actions
 
