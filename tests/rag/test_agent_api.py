@@ -91,6 +91,104 @@ class AgentApiTests(unittest.TestCase):
                 self.assertTrue(response.text.endswith('event: auth-expired\ndata: {"code":"auth_expired"}\n\n'))
                 store.task_progress.assert_called_once_with('task')
 
+    def test_auth_me_returns_current_identity(self):
+        auth = Mock()
+        auth.authenticate.return_value = ('alice', {'meetings:ask', 'meetings:list', 'meetings:all'}, None)
+        client = TestClient(create_agent_app(self.service, object(), auth=auth))
+        response = client.get('/api/auth/me', headers={'Authorization': 'Bearer tok'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {
+            'username': 'alice',
+            'permissions': ['meetings:all', 'meetings:ask', 'meetings:list'],
+            'scoped': False,
+        })
+
+    def test_recent_tasks_endpoint_works_without_meeting_id(self):
+        import tempfile
+        from pathlib import Path
+        from meeting_rag.processing import TaskStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            store = TaskStore(root / 'jobs.sqlite3', root / 'storage')
+            tid = store.submit_file('m-recent', 'notes.txt', b'hello world')
+            client = TestClient(create_agent_app(self.service, object(), processing_store=store))
+            response = client.get('/api/process/tasks?limit=10')
+            self.assertEqual(response.status_code, 200)
+            tasks = response.json()['tasks']
+            self.assertEqual(len(tasks), 1)
+            self.assertEqual(tasks[0]['task_id'], tid)
+            self.assertEqual(tasks[0]['meeting_id'], 'm-recent')
+
+    def test_qa_history_persists_per_user_and_meeting(self):
+        import tempfile
+        from pathlib import Path
+        from meeting_rag.qa_history import QAHistoryStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            history = QAHistoryStore(Path(tmp) / 'qa.sqlite3')
+            client = TestClient(create_agent_app(
+                self.service, object(), graph_factory=lambda *a, **kw: FakeGraph(), qa_history=history
+            ))
+            ask_res = client.post('/api/agent/ask', json={'question': '核心内容是什么', 'meeting_id': 'm1'})
+            self.assertEqual(ask_res.status_code, 200)
+            turn_id = ask_res.json()['turn_id']
+            listed = client.get('/api/agent/history?meeting_id=m1').json()['turns']
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]['turn_id'], turn_id)
+            self.assertEqual(client.get('/api/agent/history?meeting_id=other').json()['turns'], [])
+            self.assertEqual(client.delete(f'/api/agent/history/{turn_id}').status_code, 204)
+            self.assertEqual(client.get('/api/agent/history?meeting_id=m1').json()['turns'], [])
+            client.post('/api/agent/ask', json={'question': '问题二', 'meeting_id': 'm1'})
+            self.assertEqual(client.delete('/api/agent/history?meeting_id=m1').status_code, 204)
+            self.assertEqual(client.get('/api/agent/history?meeting_id=m1').json()['turns'], [])
+
+    def test_meeting_search_rename_and_delete(self):
+        import tempfile
+        from pathlib import Path
+        from meeting_rag.qa_history import QAHistoryStore
+
+        renamed = []
+        deleted = []
+        def list_meetings(limit=50, cursor=None, query=None):
+            return {'meetings': [{'meeting_id': 'm1', 'meeting_name': query or '测试会议', 'status': 'ready', 'updated_at': '2026-12-20 12:00:00.000000'}], 'next_cursor': None}
+        def rename_meeting(meeting_id, name):
+            if meeting_id != 'm1':
+                raise KeyError('meeting not found')
+            renamed.append((meeting_id, name))
+            return {'meeting_id': meeting_id, 'meeting_name': name, 'status': 'ready', 'updated_at': '2026-12-20 12:01:00.000000'}
+        def delete_meeting(meeting_id):
+            if meeting_id != 'm1':
+                return False
+            deleted.append(meeting_id)
+            return True
+        service = SimpleNamespace(db=FakeDB(), list_meetings=list_meetings, rename_meeting=rename_meeting, delete_meeting=delete_meeting)
+        with tempfile.TemporaryDirectory() as tmp:
+            history = QAHistoryStore(Path(tmp) / 'qa.sqlite3')
+            history.save_turn('anonymous', 'm1', '问题', {'status': 'answered', 'answer': '回答', 'sources': []})
+            client = TestClient(create_agent_app(service, object(), qa_history=history))
+            self.assertEqual(client.get('/api/agent/meetings/page?q=关键词').json()['meetings'][0]['meeting_name'], '关键词')
+            self.assertEqual(client.patch('/api/agent/meetings/missing', json={'meeting_name': '新名字'}).status_code, 404)
+            patch_res = client.patch('/api/agent/meetings/m1', json={'meeting_name': '新会议名'})
+            self.assertEqual(patch_res.status_code, 200)
+            self.assertEqual(patch_res.json()['meeting_name'], '新会议名')
+            self.assertEqual(client.delete('/api/agent/meetings/missing').status_code, 404)
+            self.assertEqual(client.delete('/api/agent/meetings/m1').status_code, 204)
+            self.assertEqual(deleted, ['m1'])
+            self.assertEqual(history.list_turns('anonymous', 'm1'), [])
+
+    def test_contextualize_question_skips_standalone_and_rewrites_followup(self):
+        from meeting_rag.real_agent import contextualize_question
+
+        client = Mock()
+        client.complete_json.return_value = {'question': '市场部后续需要拓展哪些销售渠道？'}
+        standalone = '请列出本次会议中所有部门分别负责提交的材料和截止时间'
+        self.assertEqual(contextualize_question(client, standalone, [{'question': 'q', 'answer': 'a'}]), standalone)
+        client.complete_json.assert_not_called()
+        rewritten = contextualize_question(client, '那渠道呢？', [{'question': '市场部要做什么调查', 'answer': '发放问卷'}])
+        self.assertEqual(rewritten, '市场部后续需要拓展哪些销售渠道？')
+        client.complete_json.assert_called_once()
+
 
 class FakeDB:
     def execute(self, sql, params=()):

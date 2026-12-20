@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Input, Spin, Popconfirm } from "antd";
 import {
   AudioOutlined,
+  DeleteOutlined,
+  EditOutlined,
   FileTextOutlined,
   MessageOutlined,
   PlayCircleOutlined,
   SearchOutlined,
 } from "@ant-design/icons";
 import { Spark } from "./Artwork";
-import { clock, readable, titleOf, voice } from "./display";
+import { clock, readable, titleOf, transcriptLines, voice } from "./display";
 import type { AudioLocation, Workspace } from "./useWorkspace";
 
 type Segment = { text: string; start?: number; end?: number; speaker_id?: string; recovered_from_overlap?: boolean };
@@ -25,11 +27,13 @@ type Result = {
 };
 type Task = { task_id: string; created_at: number };
 
-export function MeetingDetail({ w, id, ask, audioLocation }: {
+export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }: {
   w: Workspace;
   id: string;
   ask: () => void;
   audioLocation?: AudioLocation;
+  onRename?: (id: string, currentName: string) => void;
+  onDelete?: (id: string) => void;
 }) {
   const [result, setResult] = useState<Result>();
   const [task, setTask] = useState<Task>();
@@ -40,6 +44,10 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
   const [creating, setCreating] = useState(false);
   const [notice, setNotice] = useState("");
   const [showAllHighlights, setShowAllHighlights] = useState(false);
+  const [section, setSection] = useState("");
+  const transcript = useRef<HTMLElement>(null);
+  const notesPanel = useRef<HTMLElement>(null);
+  const pendingJump = useRef<{ index: number; play: boolean } | null>(null);
   async function createNotes(regenerate = false) {
     if (!task || creating) return;
     setCreating(true);
@@ -51,6 +59,9 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
       if (!r.ok) throw Error();
       const updated = await r.json();
       setResult((old) => (old ? { ...old, ...updated } : old));
+      setSection("");
+      setShowAllHighlights(false);
+      notesPanel.current?.scrollIntoView({ block: "start" });
       if (updated.minutes_coverage?.incomplete?.length) setNotice("仍有部分录音未整理，可查看原文核对。");
     } catch {
       setNotice(regenerate ? "本次整理未完成，已有纪要仍可查看。" : "AI 暂时无法生成纪要，原文和摘录已保留。");
@@ -115,6 +126,15 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
   }, [id, request, audioLocation]);
 
   const segments = result?.segments || [];
+  const lines = useMemo(() => transcriptLines((result?.segments || []).map((row) => row.text))
+    .filter((line) => line.text.trim()), [result?.segments]);
+  const lineLabels = useMemo(() => {
+    const labels = new Map<number, string>();
+    lines.forEach((line, i) => labels.set(line.index, line.time || "第 " + (i + 1) + " 段"));
+    return labels;
+  }, [lines]);
+  const sections = Object.entries(result?.minutes || {}).filter(([, items]) => items.length);
+  const sectionTitle = (name: string) => name === "决定" ? "会议决定" : name === "待办" ? "待办事项" : "核心要点";
   function showRow(index: number, alignTop = false) {
     const row = rows.current[index];
     const box = row?.parentElement;
@@ -126,18 +146,25 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
     }
   }
   function jump(i: number, play = false) {
-    setFilter("");
+    if (!play) setFilter("");
     setActive(i);
     const audio = player.current,
       time = segments[i]?.start;
-    if (audio && time != null) {
+    pendingJump.current = time != null && (!audio || audio.readyState < 1) ? { index: i, play } : null;
+    if (audio && audio.readyState >= 1 && time != null) {
       audio.currentTime = time;
       if (play)
         void audio.play().catch(() => {
           if (audio.error) setMediaError(true);
         });
     }
-    requestAnimationFrame(() => showRow(i, !play));
+    requestAnimationFrame(() => {
+      showRow(i, !play);
+      if (!play) {
+        transcript.current?.scrollIntoView({ block: "nearest" });
+        rows.current[i]?.focus({ preventScroll: true });
+      }
+    });
   }
   function sync() {
     const audio = player.current;
@@ -152,18 +179,29 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
     }
   }
   function seekCitation() {
+    if (pendingJump.current != null) {
+      jump(pendingJump.current.index, pendingJump.current.play);
+      return;
+    }
     if (!audioLocation || !player.current) return;
     const index = segments.findIndex((segment) => segment.start === audioLocation.start);
     if (index >= 0) jump(index);
   }
   function noteSources(indices: number[]) {
-    return indices.map((n) => segments[n] && (
+    const targets = indices.map((n) => lineLabels.has(n) ? n : lines.find((line) => line.index >= n)?.index);
+    return [...new Set(targets)].map((n) => n != null && (
       <button className="cite" key={n} onClick={() => jump(n)} aria-label={"定位原文 " + (n + 1)}>
-        {segments[n].start != null ? clock(segments[n].start!) : "第 " + (n + 1) + " 段"}
+        {segments[n].start != null ? clock(segments[n].start!) : lineLabels.get(n)}
       </button>
     ));
   }
-  const matches = (s: Segment) => s.text.toLowerCase().includes(filter.trim().toLowerCase());
+  const query = filter.trim().toLowerCase();
+  const matches = query ? lines.filter((s) => s.text.toLowerCase().includes(query)) : lines;
+  function highlight(value: string) {
+    const start = query ? value.toLowerCase().indexOf(query) : -1;
+    if (start < 0) return value;
+    return <>{value.slice(0, start)}<mark>{value.slice(start, start + query.length)}</mark>{value.slice(start + query.length)}</>;
+  }
   return (
     <div className="meeting-page">
       <section className="panel detail-head">
@@ -175,12 +213,36 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
                 dateStyle: "medium",
                 timeStyle: "short",
               })}
-            {segments.length > 0 && " · " + segments.length + " 段原文"}
+            {lines.length > 0 && " · " + lines.length + " 段原文"}
           </p>
         </div>
-        <Button type="primary" icon={<MessageOutlined />} onClick={ask}>
-          就这场会议提问
-        </Button>
+        <div className="detail-actions">
+          {onRename && !w.scoped && (
+            <Button
+              icon={<EditOutlined />}
+              onClick={() => onRename(id, w.meetings.find((m) => m.meeting_id === id)?.meeting_name || id)}
+            >
+              重命名
+            </Button>
+          )}
+          {onDelete && !w.scoped && (
+            <Popconfirm
+              title="确定删除这场会议吗？"
+              description="将移除会议索引和相关问答记录。"
+              okText="删除"
+              cancelText="取消"
+              okButtonProps={{ danger: true }}
+              onConfirm={() => onDelete(id)}
+            >
+              <Button danger icon={<DeleteOutlined />}>
+                删除
+              </Button>
+            </Popconfirm>
+          )}
+          <Button type="primary" icon={<MessageOutlined />} onClick={ask}>
+            就这场会议提问
+          </Button>
+        </div>
       </section>
       {missing ? (
         <Alert type="info" showIcon message={missing} />
@@ -190,20 +252,35 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
         </div>
       ) : (
         <div className="detail-grid">
-          <section className="panel notes">
-            <h2>
-              <span className="badge ai">
-                <Spark />
-              </span>
-              {result.summary_kind === "highlights" ? "会议摘录" : "会议纪要"}
-            </h2>
+          <section className="panel notes" ref={notesPanel}>
+            <div className="panel-head">
+              <h2>
+                <span className="badge ai">
+                  <Spark />
+                </span>
+                {result.summary_kind === "highlights" ? "会议摘录" : "会议纪要"}
+              </h2>
+              <button className="link mobile-jump" onClick={() => transcript.current?.scrollIntoView()}>
+                {result.has_audio ? "听录音 · 查原文" : "查原文"}
+              </button>
+            </div>
             {result.minutes ? (
               <>
-                {Object.entries(result.minutes).map(
+                {sections.length > 1 && (
+                  <div className="note-filter" role="group" aria-label="筛选纪要">
+                    <button aria-pressed={!section} onClick={() => setSection("")}>全部</button>
+                    {sections.map(([name, items]) => (
+                      <button key={name} aria-pressed={section === name} onClick={() => setSection(name)}>
+                        {name} <span>{items.length}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {sections.map(
                   ([name, items]) =>
-                    items.length > 0 && (
+                    (!section || section === name) && (
                       <div key={name}>
-                        <h3>{name === "决定" ? "会议决定" : name === "待办" ? "待办事项" : "核心要点"}</h3>
+                        <h3>{sectionTitle(name)}</h3>
                         <ul>
                           {(name === "要点" && !showAllHighlights ? items.slice(0, 8) : items).map((item, i) => (
                             <li key={i}>
@@ -253,13 +330,16 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
             </Popconfirm>
             {notice && <Alert type="info" message={notice} showIcon />}
           </section>
-          <section className="panel transcript">
-            <h2>
-              <span className="badge folder">
-                {result.has_audio ? <AudioOutlined /> : <FileTextOutlined />}
-              </span>
-              {result.has_audio ? "录音与逐字稿" : "会议原文"}
-            </h2>
+          <section className="panel transcript" ref={transcript}>
+            <div className="panel-head">
+              <h2>
+                <span className="badge folder">
+                  {result.has_audio ? <AudioOutlined /> : <FileTextOutlined />}
+                </span>
+                {result.has_audio ? "录音与逐字稿" : "会议原文"}
+              </h2>
+              <button className="link mobile-jump" onClick={() => notesPanel.current?.scrollIntoView()}>返回纪要</button>
+            </div>
             {result.has_audio &&
               (mediaError ? (
                 <Alert type="warning" message="录音暂时无法播放，仍可查看原文。" />
@@ -281,13 +361,14 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
               aria-label="搜索原文"
               placeholder="搜索原文"
               allowClear
+              suffix={query ? <span className="match-count" role="status">{matches.length} 段</span> : null}
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
             <div className="passages">
-              {segments.map(
-                (s, i) =>
-                  matches(s) && (
+              {matches.map(({ index: i, text }) => {
+                const s = segments[i];
+                return (
                     <button
                       className={i === active ? "playing" : ""}
                       key={i}
@@ -303,14 +384,14 @@ export function MeetingDetail({ w, id, ask, audioLocation }: {
                             {clock(s.start)}
                           </>
                         ) : (
-                          "第 " + (i + 1) + " 段"
+                          lineLabels.get(i)
                         )}
                       </span>
-                      {readable(s.text)}
+                      {highlight(text)}
                     </button>
-                  ),
-              )}
-              {!segments.some(matches) && <p>没有匹配的原文</p>}
+                  );
+              })}
+              {!matches.length && <p>没有匹配的原文</p>}
             </div>
           </section>
         </div>

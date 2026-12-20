@@ -504,6 +504,38 @@ class TaskStore:
         return page_result(rows, limit, scope, items_key="tasks",
                            time_key="created_at", id_key="task_id")
 
+    def list_recent_tasks(self, *, status=None, limit=20):
+        if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 100:
+            raise ValueError("limit must be an integer between 1 and 100")
+        if status is not None and status not in {"queued", "running", "succeeded", "failed"}:
+            raise ValueError("invalid task status")
+        sql = """SELECT t.task_id, t.meeting_id, t.status, t.stage, t.progress, t.error,
+                        t.created_at, t.updated_at, j.status AS index_job_status
+                 FROM processing_tasks t
+                 LEFT JOIN index_jobs j ON t.task_id=j.task_id"""
+        params: list[Any] = []
+        if status is not None:
+            sql += " WHERE t.status=?"
+            params.append(status)
+        sql += " ORDER BY t.updated_at DESC, t.task_id DESC LIMIT ?"
+        params.append(limit)
+        with self._connect() as db:
+            rows = db.execute(sql, tuple(params)).fetchall()
+        items = []
+        for row in rows:
+            item = dict(row)
+            idx = item.pop("index_job_status", None)
+            if idx == "succeeded":
+                item["index_status"] = "ready"
+            elif idx in {"queued", "running", "failed"}:
+                item["index_status"] = idx
+            elif item["status"] == "succeeded":
+                item["index_status"] = "pending"
+            else:
+                item["index_status"] = None
+            items.append(item)
+        return {"tasks": items, "next_cursor": None}
+
     def task_progress(self, task_id):
         with self._connect() as db:
             task = db.execute(

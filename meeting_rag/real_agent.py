@@ -244,6 +244,44 @@ def open_milvus_service(path, embedder, uri, namespace, *, token=None, mysql_dsn
         raise
 
 
+_FOLLOWUP_RE = re.compile(
+    r"^(?:那|那么|然后|另外|还有|补充|再问|接着|继续|具体|它|他|她|它们|他们|这|这个|这些|那项|那个|那些|上述|上面|刚才|刚刚|前面|其中|分别)|"
+    r"(?:它|他们|她们|它们|这个|那个|上述|刚才|前面|上面|呢$)"
+)
+
+
+def contextualize_question(client: ChatClient, question: str, history: Optional[List[Dict[str, str]]]) -> str:
+    """Resolve follow-up references into a standalone search question when history exists."""
+    cleaned = question.strip()
+    if not history or not cleaned:
+        return cleaned
+    # Standalone full questions skip the extra LLM call completely.
+    if len(cleaned) >= 18 and not _FOLLOWUP_RE.search(cleaned):
+        return cleaned
+    recent = [
+        {"问": str(turn.get("question", ""))[:240], "答": str(turn.get("answer", ""))[:320]}
+        for turn in history[-4:]
+        if isinstance(turn, dict) and str(turn.get("question", "")).strip()
+    ]
+    if not recent:
+        return cleaned
+    try:
+        result = client.complete_json(
+            "你负责把用户的多轮追问改写成可独立检索的完整中文问题。"
+            "仅根据历史对话消解“他/他们/这个/那个/那/还有”等指代，补全省略的主语或议题；"
+            "不要回答问题，不要添加历史对话和当前问题之外的新事实或猜测。"
+            "如果当前问题已经完整独立，直接原样返回。"
+            '只输出 JSON：{"question": "改写后的独立问题"}。',
+            json.dumps({"历史对话": recent, "当前问题": cleaned}, ensure_ascii=False),
+        )
+        rewritten = result.get("question") if isinstance(result, dict) else None
+        if isinstance(rewritten, str) and rewritten.strip() and len(rewritten.strip()) <= 500:
+            return rewritten.strip()
+    except Exception:
+        pass
+    return cleaned
+
+
 def _retrieval_queries(question):
     """Preserve the complete question and add independently phrased subquestions."""
     clauses = [part.strip().rstrip("。！!") for part in re.split(r"[，,、；;？?]|以及|并且|同时", question) if part.strip()]

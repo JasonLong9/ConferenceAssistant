@@ -197,6 +197,10 @@ class BatchMinutesTests(unittest.TestCase):
         notes = {"要点": [{"text": "通过版本发布，并须提交报告", "segments": [0, 1]}]}
         self.assertEqual(overview_section("总结会议的核心内容"), "要点")
         self.assertEqual(overview_section("会议有哪些待办？"), "待办")
+        self.assertEqual(overview_section("有哪些待办事项和负责人？"), "待办")
+        self.assertEqual(overview_section("会议中做出了哪些关键决策？"), "决定")
+        self.assertIsNone(overview_section("市场部有哪些待办事项和负责人？"))
+        self.assertIsNone(overview_section("会议中做出了哪些采购决策？"))
         for question in ("会议决定接下来干什么", "接下来有什么工作要做", "这场会议接下来要做哪些事情？",
                          "会后安排是什么", "下一步谁负责什么"):
             self.assertEqual(overview_section(question), "待办")

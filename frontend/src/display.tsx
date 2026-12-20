@@ -1,4 +1,4 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { Spark } from "./Artwork";
 import type { AudioLocation, Workspace } from "./useWorkspace";
 
@@ -43,6 +43,22 @@ export function clock(time: number) {
   return parts.map((n) => String(n).padStart(2, "0")).join(":");
 }
 
+// Keep the original line numbers so existing notes continue to point at their source.
+export function transcriptLines(lines: string[]) {
+  const timing = /^((?:\d{2,}:)?\d{2}:\d{2})[.,]\d{3}\s+-->\s+(?:\d{2,}:)?\d{2}:\d{2}[.,]\d{3}/;
+  const timestamps = lines.map((line) => timing.exec(line.trim())?.[1]);
+  const subtitles = timestamps.some(Boolean);
+  const numbered = /^\d+$/.test(lines[0]?.trim() || "") && !!timestamps[1];
+  return lines.flatMap((line, index) => {
+    if (subtitles && (timestamps[index] || (index === 0 && /^WEBVTT\b/.test(line.trim()))
+        || (timestamps[index + 1] && /^\d+$/.test(line.trim()) && (numbered || !index || !lines[index - 1].trim())))) {
+      return [];
+    }
+    const time = subtitles ? timestamps[index - 1] : undefined;
+    return [{ index, time, text: readable(line) }];
+  });
+}
+
 export function ResponseText({
   answer,
   meeting,
@@ -53,13 +69,17 @@ export function ResponseText({
   openAudio?: (meetingId: string, location: AudioLocation) => void;
 }) {
   const refs = useRef<(HTMLDetailsElement | null)[]>([]);
+  const [expanded, setExpanded] = useState(false);
   const sources = answer.sources || [];
   function reveal(i: number) {
     const el = refs.current[i];
     if (el) {
+      if (i >= 3) setExpanded(true);
       el.open = true;
-      el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      el.querySelector("summary")?.focus({ preventScroll: true });
+      requestAnimationFrame(() => {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.querySelector("summary")?.focus({ preventScroll: true });
+      });
     }
   }
   return (
@@ -80,9 +100,10 @@ export function ResponseText({
           })}
         </div>
       </div>
-      {sources.length > 0 && <h3 className="sources">引用原文</h3>}
+      {sources.length > 0 && <h3 className="sources">引用原文 · {sources.length} 处</h3>}
       {sources.map((s, i) => (
         <details
+          hidden={!expanded && i >= 3}
           key={s.chunk_id + i}
           ref={(el) => {
             refs.current[i] = el;
@@ -96,7 +117,8 @@ export function ResponseText({
               " · " + clock(s.start_time) + " – " + clock(s.end_time)}
             {s.line_start != null && ` · 第 ${s.line_start}${s.line_end && s.line_end > s.line_start ? `–${s.line_end}` : ""} 行`}
           </summary>
-          <p>{readable(s.content)}</p>
+          <p>{s.start_time != null ? readable(s.content) : transcriptLines(s.content.split("\n"))
+            .map((line) => line.time ? line.time + "  " + line.text : line.text).join("\n")}</p>
           {openAudio && s.audio_task_id && s.start_time != null && (
             <button className="link citation-audio" onClick={() => openAudio(s.meeting_id, {
               taskId: s.audio_task_id!,
@@ -107,6 +129,10 @@ export function ResponseText({
           )}
         </details>
       ))}
+      {sources.length > 3 && <button className="link more-sources" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>
+        {expanded ? "收起更多出处" : "查看其余 " + (sources.length - 3) + " 处原文"}
+      </button>}
     </>
   );
 }

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { clock } from "./display";
 import { Alert, Button, Input, Modal, Progress, Segmented } from "antd";
 import {
   AudioOutlined,
@@ -62,7 +63,7 @@ export function Login({ w }: { w: Workspace }) {
             访问令牌
             <Input.Password
               prefix={<KeyOutlined />}
-              aria-label="访问令牌"
+              aria-label="输入访问令牌"
               autoComplete="off"
               placeholder="粘贴访问令牌"
               value={w.draftToken}
@@ -72,7 +73,8 @@ export function Login({ w }: { w: Workspace }) {
         ) : (
           <>
             {localLogin && (
-              <div className="local-signin">
+              <details className="local-signin">
+                <summary>使用本机登录文件</summary>
                 <input
                   type="file"
                   accept=".txt"
@@ -99,7 +101,7 @@ export function Login({ w }: { w: Workspace }) {
                   <p>把下面的路径复制到文件选择窗口的“文件名”栏，按回车即可。</p>
                   <code>%LOCALAPPDATA%\ConferenceAssistant\LocalLogin\login.txt</code>
                 </details>
-              </div>
+              </details>
             )}
             <label>
               用户名
@@ -175,7 +177,7 @@ export function TaskStatus({ w }: { w: Workspace }) {
         <>
           <span>{stage}</span>
           <Progress
-            percent={p?.progress ?? 0}
+            percent={p?.done ? p.progress : Math.min(p?.progress ?? 0, 99)}
             status={failed ? "exception" : p?.done ? "success" : "active"}
           />
         </>
@@ -195,17 +197,16 @@ export function TaskStatus({ w }: { w: Workspace }) {
   );
 }
 
-function Timer() {
-  const [seconds, setSeconds] = useState(0);
+function Timer({ since }: { since: number }) {
+  const [seconds, setSeconds] = useState(() => (Date.now() - since) / 1000);
   useEffect(() => {
-    const start = Date.now();
-    const id = window.setInterval(() => setSeconds(Math.floor((Date.now() - start) / 1000)), 500);
+    const id = window.setInterval(() => setSeconds((Date.now() - since) / 1000), 500);
     return () => window.clearInterval(id);
-  }, []);
+  }, [since]);
   return (
     <div className="timer">
       <i />
-      {[Math.floor(seconds / 60), seconds % 60].map((n) => String(n).padStart(2, "0")).join(":")}
+      {clock(seconds)}
     </div>
   );
 }
@@ -226,6 +227,26 @@ export function Capture({
   const audio = mode === "录音";
   const [drag, setDrag] = useState(false);
   const busy = w.processing;
+  const submitted = busy || !!w.taskId;
+  const [fileError, setFileError] = useState("");
+  const formats = ".txt,.md,.vtt,.srt,.wav,.mp3,.m4a,.mp4,.webm";
+  useEffect(() => {
+    if (!mode) {
+      setFileError("");
+      setDrag(false);
+    }
+  }, [mode]);
+  function selectFile(files: FileList | null) {
+    if (submitted || !files?.length) return;
+    const file = files[0];
+    const suffix = file.name.toLowerCase().match(/\.[^.]+$/)?.[0];
+    const error = files.length > 1 ? "一次只能上传一个文件，请重新选择。"
+      : !suffix || !formats.split(",").includes(suffix) ? "暂不支持这种格式，请选择下方列出的文件类型。"
+      : !file.size ? "这个文件是空的，请选择有内容的文件。" : "";
+    setFileError(error);
+    w.setFile(error ? undefined : file);
+  }
+  const sameName = !submitted && w.meetings.some((item) => item.meeting_id === w.uploadMeeting.trim());
   return (
     <Modal
       open={!!mode && !w.authOpen}
@@ -249,11 +270,13 @@ export function Capture({
             onChange={(e) => w.setUploadMeeting(e.target.value)}
           />
         </label>
-        <small className="notice">同名资料会更新原会议。处理时会将文字发送至配置的 AI 服务生成纪要。</small>
-        {audio ? (
+        {!submitted && <small className="notice">同名资料会更新原会议。处理时会将文字发送至配置的 AI 服务生成纪要。</small>}
+        {sameName && <Alert showIcon type="warning" message="会议库已有同名会议。要保留两场会议，请修改名称。" />}
+        {fileError && !audio && <Alert type="error" showIcon message={fileError} />}
+        {submitted && !w.recording ? null : audio ? (
           <div className="record-box">
-            {w.recording ? <Timer /> : <AudioOutlined />}
-            {w.recording ? "正在录音，结束后自动提交处理" : "使用当前设备的麦克风录音"}
+            {w.recording ? <Timer since={w.recordingSince} /> : <AudioOutlined />}
+            {w.recording ? "关闭窗口后继续录音，结束录音后自动提交。" : "使用当前设备的麦克风录音"}
           </div>
         ) : (
           <div
@@ -266,21 +289,24 @@ export function Capture({
             onDrop={(e) => {
               e.preventDefault();
               setDrag(false);
-              if (!busy && e.dataTransfer.files[0]) w.setFile(e.dataTransfer.files[0]);
+              selectFile(e.dataTransfer.files);
             }}
           >
             <input
               type="file"
               aria-label="会议文件"
               disabled={busy}
-              accept=".txt,.md,.vtt,.srt,.wav,.mp3,.m4a,.mp4,.webm"
-              onChange={(e) => w.setFile(e.target.files?.[0])}
+              accept={formats}
+              onChange={(e) => {
+                selectFile(e.target.files);
+                e.target.value = "";
+              }}
             />
             {w.file ? (
               <>
                 <FileOutlined />
                 <strong>{w.file.name}</strong>
-                <small>{(w.file.size / 1048576).toFixed(2)} MB · 点击更换文件</small>
+                <small>{w.file.size < 1048576 ? Math.ceil(w.file.size / 1024) + " KB" : (w.file.size / 1048576).toFixed(2) + " MB"} · 点击更换文件</small>
               </>
             ) : (
               <>
@@ -292,7 +318,10 @@ export function Capture({
           </div>
         )}
         <TaskStatus w={w} />
-        {!w.progress?.done &&
+        {busy && !w.recording && w.taskId && (
+          <Button onClick={close}>后台处理</Button>
+        )}
+        {(!submitted || w.recording) &&
           (w.recording ? (
             <Button danger type="primary" onClick={w.stopRecording}>
               结束录音

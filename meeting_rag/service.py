@@ -102,8 +102,8 @@ class RagService:
             if hasattr(self.index, "close"):
                 self.index.close()
 
-    def list_meetings(self, *, limit=50, cursor=None):
-        sql, params, scope = meeting_page_query(limit, cursor, mysql=self.mysql)
+    def list_meetings(self, *, limit=50, cursor=None, query=None):
+        sql, params, scope = meeting_page_query(limit, cursor, mysql=self.mysql, query=query)
         with self.lock:
             rows = self.db.execute(sql, params).fetchall()
         if self.mysql:
@@ -210,14 +210,41 @@ class RagService:
             with self.db:
                 self.db.executemany("DELETE FROM chunks WHERE chunk_id=?", [(i,) for i in ids])
 
+    def rename_meeting(self, meeting_id, meeting_name):
+        name = (meeting_name or "").strip()
+        if not name or len(name) > 200:
+            raise ValueError("meeting_name must be between 1 and 200 characters")
+        timestamp = "CURRENT_TIMESTAMP(6)" if self.mysql else "CURRENT_TIMESTAMP"
+        with self._meeting_write(meeting_id):
+            with self.db:
+                updated = self.db.execute(
+                    f"UPDATE meetings SET meeting_name=?, updated_at={timestamp} WHERE meeting_id=? AND ready_version IS NOT NULL",
+                    (name, meeting_id),
+                )
+                if not updated.rowcount:
+                    raise KeyError("meeting not found")
+                self.db.execute("UPDATE chunks SET meeting_name=? WHERE meeting_id=?", (name, meeting_id))
+            row = self.db.execute(
+                "SELECT meeting_id, meeting_name, status, updated_at FROM meetings WHERE meeting_id=?",
+                (meeting_id,),
+            ).fetchone()
+            item = dict(row)
+            if self.mysql and hasattr(item.get("updated_at"), "isoformat"):
+                item["updated_at"] = item["updated_at"].isoformat(sep=" ", timespec="microseconds")
+            return item
+
     def delete_meeting(self, meeting_id):
         with self._meeting_write(meeting_id):
+            existing = self.db.execute("SELECT 1 FROM meetings WHERE meeting_id=?", (meeting_id,)).fetchone()
+            if not existing:
+                return False
             # Remove visibility first; retry can finish vector cleanup after failure.
             with self.db:
                 self.db.execute("UPDATE meetings SET ready_version=NULL,status='deleting' WHERE meeting_id=?", (meeting_id,))
             self._cleanup(meeting_id)
             with self.db:
                 self.db.execute("DELETE FROM meetings WHERE meeting_id=?", (meeting_id,))
+            return True
 
     def search(self, query, meeting_id=None, top_k=5, *, allowed_meeting_ids=None, mode=None):
         """Search ready content. Permission scope, when supplied, comes from server authorization."""

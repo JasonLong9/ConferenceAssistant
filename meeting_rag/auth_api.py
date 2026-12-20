@@ -83,7 +83,11 @@ ROUTES = (
     ("POST", r"/api/process/tasks/[^/]+/minutes", {"materials:write", "tasks:read", "meetings:all"}),
     ("POST", r"/api/process/tasks/[^/]+/index/retry", {"materials:write", "tasks:read", "meetings:all"}),
     ("POST", r"/api/agent/ask", {"meetings:ask"}),
+    ("GET", r"/api/agent/history", {"meetings:ask"}),
+    ("DELETE", r"/api/agent/history(?:/[^/]+)?", {"meetings:ask"}),
     ("GET", r"/api/agent/meetings(?:/page)?", {"meetings:list", "meetings:all"}),
+    ("PATCH", r"/api/agent/meetings/[^/]+", {"materials:write", "meetings:all"}),
+    ("DELETE", r"/api/agent/meetings/[^/]+", {"materials:write", "meetings:all"}),
     ("POST", r"/api/process/(?:upload|recordings(?:/[^/]+/(?:parts|finalize))?)",
      {"materials:write", "meetings:all"}),
     ("GET", r"/api/process/tasks(?:/[^/]+(?:/(?:result|events|audio))?)?",
@@ -91,6 +95,7 @@ ROUTES = (
     ("PUT", r"/api/auth/(?:roles|users)/[^/]+", {"auth:manage"}),
     ("GET", r"/api/auth/(?:roles|users)", {"auth:manage"}),
     ("DELETE", r"/api/auth/users/[^/]+", {"auth:manage"}),
+    ("GET", r"/api/auth/me", set()),
     ("GET", r"/api/agent/mode", set()),
     ("POST", r"/api/auth/logout", set()),
 )
@@ -137,6 +142,14 @@ def install_auth(app, auth):
                                 headers={"WWW-Authenticate": "Bearer"})
         return JSONResponse({"access_token": token, "token_type": "bearer", "expires_in": auth.ttl},
                             headers={"Cache-Control": "no-store"})
+
+    @app.get("/api/auth/me")
+    def me(request: Request):
+        return {
+            "username": request.state.username,
+            "permissions": sorted(request.state.permissions),
+            "scoped": request.state.allowed_meetings is not None,
+        }
 
     @app.post("/api/auth/logout", status_code=204)
     def logout(request: Request):

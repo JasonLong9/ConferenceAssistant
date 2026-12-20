@@ -52,6 +52,11 @@ def overview_section(question):
     text = re.sub(r"^(?:请帮我|可以帮我|能不能|能否|帮我|请)", "", text)
     text = re.sub(r"[呢呀吗吧]$", "", text)
     meeting = r"(?:这场会议|本次会议|这次会议|本场会议|这场会|会议)"
+    # Keep the workspace's suggested questions on the whole-meeting path.
+    if re.fullmatch(rf"(?:{meeting}(?:中|的)?)?有哪些待办事项(?:和|及)负责人", text):
+        return "待办"
+    if re.fullmatch(rf"{meeting}中?(?:做出|作出|形成)了?哪些(?:关键|重要)?(?:决定|决策|决议)", text):
+        return "决定"
     if re.fullmatch(rf"(?:总结|概括|归纳|整理|提炼)(?:一下)?{meeting}(?:的?(?:核心内容|主要内容|要点|重点|纪要|概要|概况))?"
                     rf"|{meeting}(?:的?(?:核心内容|主要内容|要点|重点|纪要)(?:是什么|有哪些)?|讲了什么)", text):
         return "要点"

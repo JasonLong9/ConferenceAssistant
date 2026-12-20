@@ -20,8 +20,83 @@ type Source = {
   line_end?: number;
 };
 export type AudioLocation = { taskId: string; start: number };
-type Answer = { status: string; answer: string; sources: Source[] };
-type Meeting = { meeting_id: string; meeting_name: string };
+export type Answer = {
+  status: string;
+  answer: string;
+  sources: Source[];
+  message?: string;
+  evidence_reason?: string | null;
+  effective_question?: string;
+  turn_id?: string;
+  created_at?: number;
+};
+export type Turn = {
+  turn_id: string;
+  meeting_id: string;
+  question: string;
+  status: string;
+  answer: string;
+  sources: Source[];
+  evidence_reason?: string | null;
+  effective_question?: string;
+  created_at: number;
+  message?: string;
+};
+export type RecentTask = {
+  task_id: string;
+  meeting_id: string;
+  status: string;
+  stage: string;
+  progress: number;
+  index_status: string | null;
+  error?: string | null;
+  created_at: number;
+  updated_at: number;
+};
+export type Meeting = {
+  meeting_id: string;
+  meeting_name: string;
+  status?: string;
+  updated_at?: string;
+};
+
+const SESSION_KEY = "ca.session.v1";
+
+type SavedSession = {
+  token: string;
+  access: "account" | "token";
+  authName: string;
+  scoped: boolean;
+};
+
+function readSavedSession(): SavedSession | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const data = JSON.parse(raw);
+    if (
+      data &&
+      typeof data.token === "string" &&
+      data.token.trim() &&
+      (data.access === "account" || data.access === "token") &&
+      typeof data.authName === "string"
+    ) {
+      return { token: data.token, access: data.access, authName: data.authName, scoped: Boolean(data.scoped) };
+    }
+  } catch {
+    // Ignore storage access errors in restricted browsers.
+  }
+  return null;
+}
+
+function writeSavedSession(session: SavedSession | null) {
+  try {
+    if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Ignore storage quota or privacy-mode errors.
+  }
+}
 
 async function readJson<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -40,6 +115,8 @@ async function readJson<T>(response: Response): Promise<T> {
 
 function friendly(error: unknown) {
   if (error instanceof Error && error.name === "NotAllowedError") return "请在浏览器中允许使用麦克风";
+  if (error instanceof Error && error.name === "NotFoundError") return "未找到麦克风，请连接设备或改用上传资料";
+  if (error instanceof Error && error.name === "NotReadableError") return "无法使用麦克风，请检查设备是否被其他应用占用";
   if (error instanceof Error && /^[\u4e00-\u9fff]/.test(error.message)) return error.message;
   return "连接未完成，请检查网络或稍后重试";
 }
@@ -97,13 +174,21 @@ export function useWorkspace() {
   const [meeting, setMeeting] = useState("");
   const [uploadMeeting, setUploadMeeting] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [librarySearch, setLibrarySearch] = useState("");
   const [nextMeetingCursor, setNextMeetingCursor] = useState<string | null>(null);
   const [loadingMeetings, setLoadingMeetings] = useState(false);
   const meetingRequest = useRef<AbortController | null>(null);
+  const [recentTasks, setRecentTasks] = useState<RecentTask[]>([]);
+  const [loadingTasks, setLoadingTasks] = useState(false);
+  const recoveredOnce = useRef(false);
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const historyRequest = useRef<AbortController | null>(null);
   const [file, setFile] = useState<File>();
   const [question, setQuestion] = useState("");
   const [progress, setProgress] = useState<ProgressEvent>();
   const [taskId, setTaskId] = useState("");
+  const [completedUpload, setCompletedUpload] = useState<{ name: string; taskId: string }>();
   const [answer, setAnswer] = useState<Answer>();
   const [processing, setProcessing] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -111,10 +196,22 @@ export function useWorkspace() {
   const stream = useRef<AbortController | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const [recording, setRecording] = useState(false);
+  const [recordingSince, setRecordingSince] = useState(0);
   const askRequest = useRef<AbortController | null>(null);
+  const answerScope = useRef("");
+  useEffect(() => {
+    if (!recording) return;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [recording]);
   useEffect(
     () => () => {
       askRequest.current?.abort();
+      historyRequest.current?.abort();
       stream.current?.abort();
       meetingRequest.current?.abort();
       recorder.current?.stream.getTracks().forEach((track) => track.stop());
@@ -138,12 +235,13 @@ export function useWorkspace() {
     [token],
   );
 
-  async function loadMeetings(cursor?: string) {
+  async function loadMeetings(cursor?: string, search = librarySearch) {
     meetingRequest.current?.abort();
     const controller = new AbortController();
     meetingRequest.current = controller;
     const params = new URLSearchParams({ limit: "50" });
     if (cursor) params.set("cursor", cursor);
+    if (search.trim()) params.set("q", search.trim());
     setLoadingMeetings(true);
     try {
       const result = await readJson<{ meetings: Meeting[]; next_cursor: string | null }>(
@@ -163,21 +261,152 @@ export function useWorkspace() {
     }
   }
 
-  // A public deployment can serve the workspace without authentication.
+  async function loadRecentTasks(autoRecover = false) {
+    if (!access || scoped) return;
+    setLoadingTasks(true);
+    try {
+      const result = await readJson<{ tasks: RecentTask[] }>(
+        await request("/api/process/tasks?limit=12"),
+      );
+      setRecentTasks(result.tasks);
+      if (autoRecover && !recoveredOnce.current) {
+        recoveredOnce.current = true;
+        const active = result.tasks.find(
+          (item) =>
+            item.status === "queued" ||
+            item.status === "running" ||
+            (item.status === "succeeded" &&
+              (item.index_status === "queued" || item.index_status === "running" || item.index_status === "pending")),
+        );
+        if (active && !taskId && !processing) {
+          setUploadMeeting(active.meeting_id);
+          setTaskId(active.task_id);
+          setProgress({
+            stage: active.stage,
+            progress: active.progress,
+            status: active.status,
+            index_status: active.index_status,
+            done: false,
+          });
+          setProcessing(true);
+          void follow(active.task_id, active.meeting_id)
+            .catch((e) => setTaskError(friendly(e)))
+            .finally(() => setProcessing(false));
+        }
+      }
+    } catch {
+      // Non-blocking: task history may be forbidden for read-only accounts.
+    } finally {
+      setLoadingTasks(false);
+    }
+  }
+
+  async function loadHistory(scope: string) {
+    if (!access) return;
+    historyRequest.current?.abort();
+    const controller = new AbortController();
+    historyRequest.current = controller;
+    setLoadingHistory(true);
+    try {
+      const params = new URLSearchParams({ limit: "50" });
+      if (scope.trim()) params.set("meeting_id", scope.trim());
+      const result = await readJson<{ turns: Turn[] }>(
+        await request(`/api/agent/history?${params}`, { signal: controller.signal }),
+      );
+      if (controller.signal.aborted) return;
+      setTurns(result.turns);
+      const last = result.turns[result.turns.length - 1];
+      if (last) {
+        setAnswer({
+          status: last.status,
+          answer: last.answer,
+          sources: last.sources,
+          evidence_reason: last.evidence_reason,
+          effective_question: last.effective_question,
+          turn_id: last.turn_id,
+          created_at: last.created_at,
+        });
+        setAnswerQuestion(last.question);
+        setAskedMeeting(scope.trim());
+      } else {
+        setAnswer(undefined);
+        setAnswerQuestion("");
+      }
+    } catch (e) {
+      if (!controller.signal.aborted) setTurns([]);
+    } finally {
+      if (historyRequest.current === controller) setLoadingHistory(false);
+    }
+  }
+
+  // Restore saved session if still valid, otherwise detect anonymous public mode.
   useEffect(() => {
     const controller = new AbortController();
-    fetch("/api/agent/mode", { signal: controller.signal })
-      .then((r) => {
+    const saved = readSavedSession();
+    async function bootstrap() {
+      if (saved) {
+        try {
+          if (saved.access === "account") {
+            const r = await fetch("/api/auth/me", {
+              headers: { Authorization: `Bearer ${saved.token}` },
+              signal: controller.signal,
+            });
+            if (r.ok && !controller.signal.aborted) {
+              const me = await r.json();
+              setToken(saved.token);
+              setAccess("account");
+              setAuthName(me.username || saved.authName);
+              setScoped(Boolean(me.scoped));
+              return;
+            }
+          } else {
+            const check = await fetch("/api/agent/mode", {
+              headers: { Authorization: `Bearer ${saved.token}` },
+              signal: controller.signal,
+            });
+            if ((check.ok || check.status === 403) && !controller.signal.aborted) {
+              setToken(saved.token);
+              setAccess("token");
+              setAuthName(saved.authName);
+              setScoped(check.status === 403);
+              return;
+            }
+          }
+          writeSavedSession(null);
+        } catch {
+          // Network issue; keep saved session untouched until user retries.
+        }
+      }
+      try {
+        const r = await fetch("/api/agent/mode", { signal: controller.signal });
         if (r.ok && !controller.signal.aborted) setAccess((current) => current ?? "anonymous");
-      })
-      .catch(() => {});
+      } catch {
+        // Offline or auth required.
+      }
+    }
+    void bootstrap();
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
-    if (access && !scoped) void loadMeetings().catch((e) => setError(friendly(e)));
-    return () => meetingRequest.current?.abort();
+    if (!access || scoped) return;
+    const timer = window.setTimeout(() => {
+      void loadMeetings(undefined, librarySearch).catch((e) => setError(friendly(e)));
+    }, librarySearch ? 220 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      meetingRequest.current?.abort();
+    };
+  }, [access, token, scoped, librarySearch]);
+
+  useEffect(() => {
+    if (access && !scoped) void loadRecentTasks(true);
   }, [access, token, scoped]);
+
+  useEffect(() => {
+    if (access) void loadHistory(meeting);
+    return () => historyRequest.current?.abort();
+  }, [access, token, meeting]);
 
   async function login(byToken: boolean, local?: { username: string; password: string }) {
     if (signing) return;
@@ -190,10 +419,13 @@ export function useWorkspace() {
         const check = await fetch("/api/agent/mode", { headers: { Authorization: "Bearer " + value } });
         // A meeting-scoped token can ask questions but cannot list meetings.
         if (!check.ok && check.status !== 403) throw Error("令牌无效或已过期");
-        setScoped(check.status === 403);
+        const isScoped = check.status === 403;
+        setScoped(isScoped);
         setToken(value);
         setAccess("token");
         setAuthName("令牌用户");
+        recoveredOnce.current = false;
+        writeSavedSession({ token: value, access: "token", authName: "令牌用户", scoped: isScoped });
       } else {
         const credentials = local ?? { username: username.trim(), password };
         const result = await readJson<{ access_token: string }>(
@@ -204,11 +436,29 @@ export function useWorkspace() {
             body: JSON.stringify(credentials),
           }),
         );
+        let isScoped = false;
+        try {
+          const meRes = await fetch("/api/auth/me", {
+            headers: { Authorization: `Bearer ${result.access_token}` },
+          });
+          if (meRes.ok) isScoped = Boolean((await meRes.json()).scoped);
+        } catch {
+          // Proceed with default non-scoped state; routes remain server-enforced.
+        }
+        setScoped(isScoped);
         setToken(result.access_token);
         setAccess("account");
         setAuthName(credentials.username);
+        recoveredOnce.current = false;
+        writeSavedSession({
+          token: result.access_token,
+          access: "account",
+          authName: credentials.username,
+          scoped: isScoped,
+        });
       }
       setAuthOpen(false);
+      if (taskId) setTaskError("");
       setDraftToken("");
     } catch (error) {
       setAuthError(friendly(error));
@@ -220,15 +470,22 @@ export function useWorkspace() {
 
   function clearSession() {
     askRequest.current?.abort();
+    historyRequest.current?.abort();
     if (recorder.current?.state === "recording") recorder.current.stop();
     meetingRequest.current?.abort();
+    writeSavedSession(null);
+    recoveredOnce.current = false;
     setLoadingMeetings(false);
     setNextMeetingCursor(null);
+    setRecentTasks([]);
+    setTurns([]);
     setToken("");
     setAccess(null);
     setScoped(false);
     setAuthName("");
     setMeetings([]);
+    setCompletedUpload(undefined);
+    setLibrarySearch("");
     setMeeting("");
     setAnswer(undefined);
   }
@@ -253,7 +510,7 @@ export function useWorkspace() {
     }
   }
 
-  async function follow(id: string) {
+  async function follow(id: string, targetMeeting?: string) {
     stream.current?.abort();
     const controller = new AbortController();
     stream.current = controller;
@@ -271,12 +528,15 @@ export function useWorkspace() {
       },
     );
     if (result.status === "succeeded" && result.index_status === "ready") {
-      await loadMeetings();
+      const name = (targetMeeting ?? uploadMeeting).trim();
+      setCompletedUpload({ name, taskId: id });
+      await loadMeetings(undefined, librarySearch);
     }
+    void loadRecentTasks(false);
   }
 
   async function upload() {
-    if (!file || !uploadMeeting.trim()) return;
+    if (!file || !uploadMeeting.trim() || processing || taskId) return;
     setTaskError("");
     setProgress(undefined);
     setTaskId("");
@@ -299,7 +559,7 @@ export function useWorkspace() {
   }
 
   async function startRecording() {
-    if (!uploadMeeting.trim()) return;
+    if (!uploadMeeting.trim() || processing || taskId) return;
     setTaskError("");
     setProgress(undefined);
     setTaskId("");
@@ -364,6 +624,7 @@ export function useWorkspace() {
       };
       recorder.current = capture;
       capture.start(5000);
+      setRecordingSince(Date.now());
       setRecording(true);
     } catch (error) {
       media?.getTracks().forEach((track) => track.stop());
@@ -373,30 +634,146 @@ export function useWorkspace() {
   }
 
   async function ask() {
+    const trimmed = question.trim();
+    if (!trimmed) return;
+    const scope = meeting.trim();
     const controller = new AbortController();
     askRequest.current = controller;
+    answerScope.current = scope;
     setError("");
-    setAnswer(undefined);
     setAsking(true);
-    setAnswerQuestion(question.trim());
-    setAskedMeeting(meeting.trim());
+    setAnswerQuestion(trimmed);
+    setAskedMeeting(scope);
+    const history = turns
+      .filter((turn) => turn.meeting_id === scope && turn.status === "answered" && turn.answer)
+      .slice(-4)
+      .map((turn) => ({ question: turn.question, answer: turn.answer.slice(0, 1200) }));
     try {
       const result = await readJson<Answer>(
         await request("/api/agent/ask", {
           signal: controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: question.trim(), meeting_id: meeting.trim() || null }),
+          body: JSON.stringify({ question: trimmed, meeting_id: scope || null, history }),
         }),
       );
       if (!controller.signal.aborted) {
         setAnswer(result);
+        const turn: Turn = {
+          turn_id: result.turn_id || `local-${Date.now()}`,
+          meeting_id: scope,
+          question: trimmed,
+          status: result.status,
+          answer: result.answer,
+          sources: result.sources || [],
+          evidence_reason: result.evidence_reason,
+          effective_question: result.effective_question,
+          created_at: result.created_at || Date.now() / 1000,
+          message: result.message,
+        };
+        setTurns((previous) => [...previous, turn]);
         if (result.status === "answered") setQuestion((current) => (current === question ? "" : current));
       }
     } catch (e) {
-      if (!controller.signal.aborted) setError(friendly(e));
+      if (!controller.signal.aborted) {
+        const failed: Answer = { status: "error", message: friendly(e), answer: "", sources: [] };
+        setAnswer(failed);
+        setTurns((previous) => [
+          ...previous,
+          {
+            turn_id: `err-${Date.now()}`,
+            meeting_id: scope,
+            question: trimmed,
+            status: "error",
+            answer: "",
+            sources: [],
+            message: failed.message,
+            created_at: Date.now() / 1000,
+          },
+        ]);
+      }
     } finally {
       setAsking(false);
+    }
+  }
+
+  async function deleteTurn(turnId: string) {
+    if (turnId.startsWith("local-") || turnId.startsWith("err-")) {
+      setTurns((previous) => previous.filter((item) => item.turn_id !== turnId));
+      return;
+    }
+    try {
+      const res = await request(`/api/agent/history/${encodeURIComponent(turnId)}`, { method: "DELETE" });
+      if (!res.ok && res.status !== 404) await readJson(res);
+      setTurns((previous) => previous.filter((item) => item.turn_id !== turnId));
+    } catch (e) {
+      setError(friendly(e));
+    }
+  }
+
+  async function clearHistory() {
+    try {
+      const params = new URLSearchParams({ meeting_id: meeting.trim() });
+      const res = await request(`/api/agent/history?${params}`, { method: "DELETE" });
+      if (!res.ok) await readJson(res);
+      setTurns([]);
+      setAnswer(undefined);
+      setAnswerQuestion("");
+    } catch (e) {
+      setError(friendly(e));
+    }
+  }
+
+  async function renameMeeting(meetingId: string, newName: string) {
+    const trimmed = newName.trim();
+    if (!trimmed) throw Error("请输入会议名称");
+    const updated = await readJson<Meeting>(
+      await request(`/api/agent/meetings/${encodeURIComponent(meetingId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ meeting_name: trimmed }),
+      }),
+    );
+    setMeetings((previous) =>
+      previous.map((item) => (item.meeting_id === meetingId ? { ...item, ...updated } : item)),
+    );
+    return updated;
+  }
+
+  async function deleteMeeting(meetingId: string) {
+    const res = await request(`/api/agent/meetings/${encodeURIComponent(meetingId)}`, {
+      method: "DELETE",
+    });
+    if (!res.ok && res.status !== 204) await readJson(res);
+    setMeetings((previous) => previous.filter((item) => item.meeting_id !== meetingId));
+    if (meeting.trim() === meetingId) {
+      setMeeting("");
+      setTurns([]);
+      setAnswer(undefined);
+    }
+    void loadRecentTasks(false);
+  }
+
+  async function trackTask(task: RecentTask) {
+    setUploadMeeting(task.meeting_id);
+    setTaskId(task.task_id);
+    setTaskError("");
+    setProgress({
+      stage: task.stage,
+      progress: task.progress,
+      status: task.status,
+      index_status: task.index_status,
+      done: task.status === "failed" || (task.status === "succeeded" && (task.index_status === "ready" || task.index_status === "failed")),
+    });
+    if (task.status === "queued" || task.status === "running" || (task.status === "succeeded" && task.index_status !== "ready" && task.index_status !== "failed")) {
+      setProcessing(true);
+      try {
+        await follow(task.task_id, task.meeting_id);
+      } catch (e) {
+        setTaskError(friendly(e));
+      } finally {
+        setProcessing(false);
+      }
     }
   }
 
@@ -468,6 +845,10 @@ export function useWorkspace() {
     question,
     setQuestion,
     answer,
+    turns,
+    loadingHistory,
+    deleteTurn,
+    clearHistory,
     asking,
     ask,
     answerQuestion,
@@ -475,6 +856,14 @@ export function useWorkspace() {
     meeting,
     setMeeting,
     meetings,
+    renameMeeting,
+    deleteMeeting,
+    recentTasks,
+    loadingTasks,
+    loadRecentTasks,
+    trackTask,
+    librarySearch,
+    setLibrarySearch,
     loadingMeetings,
     nextMeetingCursor,
     refresh,
@@ -486,6 +875,7 @@ export function useWorkspace() {
     setUploadMeeting,
     upload,
     recording,
+    recordingSince,
     startRecording,
     stopRecording: () => {
       if (recorder.current?.state === "recording") recorder.current.stop();
@@ -493,6 +883,7 @@ export function useWorkspace() {
     processing,
     progress,
     taskId,
+    completedUpload,
     taskError,
     reconnect,
     retryIndex,

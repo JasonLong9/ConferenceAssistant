@@ -31,9 +31,19 @@ logger = logging.getLogger(__name__)
 SSE_AUTH_INTERVAL = 5.0
 
 
+class QAHistoryItem(BaseModel):
+    question: str = Field(min_length=1, max_length=2000)
+    answer: str = Field(default="", max_length=4000)
+
+
 class AgentAskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     meeting_id: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    history: list[QAHistoryItem] = Field(default_factory=list, max_length=6)
+
+
+class MeetingRenameRequest(BaseModel):
+    meeting_name: str = Field(min_length=1, max_length=200)
 
 
 def _public_result(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -84,7 +94,7 @@ def _public_result(state: Dict[str, Any]) -> Dict[str, Any]:
 
 def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Callable[..., Any]] = None,
                      processing_store: Optional[TaskStore] = None, access_tokens=None,
-                     frontend_dir=None, auth=None) -> FastAPI:
+                     frontend_dir=None, auth=None, qa_history=None) -> FastAPI:
     """Create an app using already initialized production resources.
 
     ``service`` and ``client`` are injected so tests never load indexes or call
@@ -110,6 +120,16 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
     app = FastAPI(title="ConferenceAssistant Agent API", version="stage-three-b", lifespan=lifespan)
     app.state.demo_mode = False
     app.state.processing_store = processing_store
+    if qa_history is None and processing_store is not None:
+        from .qa_history import QAHistoryStore
+        db_path = getattr(processing_store, "db_path", None)
+        mysql_dsn = getattr(processing_store, "mysql_dsn", None)
+        if isinstance(mysql_dsn, str) or isinstance(db_path, (str, Path)):
+            qa_history = QAHistoryStore(
+                Path(db_path).parent / "qa_history.sqlite3" if isinstance(db_path, (str, Path)) else "qa_history.sqlite3",
+                mysql_dsn=mysql_dsn if isinstance(mysql_dsn, str) else None,
+            )
+    app.state.qa_history = qa_history
     app.state.index_loop = None
     minutes_locks = [Lock() for _ in range(32)]
     if frontend_dir is not None:
@@ -175,17 +195,83 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
     async def agent_mode():
         return {"mock": bool(app.state.demo_mode)}
 
+    def current_user(http: Request) -> str:
+        user = getattr(http.state, "username", None)
+        if user:
+            return user
+        return "token" if getattr(http.state, "allowed_meetings", None) is not None else "anonymous"
+
     @app.get("/api/agent/meetings/page")
     async def meeting_page(limit: int = Query(default=50, ge=1, le=100),
-                           cursor: Optional[str] = Query(default=None, max_length=4096)):
+                           cursor: Optional[str] = Query(default=None, max_length=4096),
+                           q: Optional[str] = Query(default=None, max_length=200)):
         if not hasattr(service, "list_meetings"):
             raise HTTPException(status_code=503, detail="meeting pagination unavailable in this mode")
         try:
+            if q is not None and q.strip():
+                return await asyncio.to_thread(service.list_meetings, limit=limit, cursor=cursor, query=q.strip())
             return await asyncio.to_thread(service.list_meetings, limit=limit, cursor=cursor)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         except Exception:
             raise HTTPException(status_code=503, detail="meeting metadata unavailable")
+
+    @app.patch("/api/agent/meetings/{meeting_id}")
+    async def rename_meeting(meeting_id: str, body: MeetingRenameRequest):
+        if not hasattr(service, "rename_meeting"):
+            raise HTTPException(status_code=503, detail="meeting rename unavailable in this mode")
+        try:
+            return await asyncio.to_thread(service.rename_meeting, meeting_id, body.meeting_name)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        except KeyError:
+            raise HTTPException(status_code=404, detail="meeting not found")
+        except Exception:
+            raise HTTPException(status_code=503, detail="meeting rename failed")
+
+    @app.delete("/api/agent/meetings/{meeting_id}", status_code=204)
+    async def delete_meeting(meeting_id: str):
+        if not hasattr(service, "delete_meeting"):
+            raise HTTPException(status_code=503, detail="meeting delete unavailable in this mode")
+        try:
+            deleted = await asyncio.to_thread(service.delete_meeting, meeting_id)
+        except Exception:
+            raise HTTPException(status_code=503, detail="meeting delete failed")
+        if deleted is False:
+            raise HTTPException(status_code=404, detail="meeting not found")
+        if app.state.qa_history is not None:
+            try:
+                await asyncio.to_thread(app.state.qa_history.delete_meeting, meeting_id)
+            except Exception as exc:
+                logger.warning("Failed to clear QA history for deleted meeting (%s)", type(exc).__name__)
+
+    @app.get("/api/agent/history")
+    async def get_history(http: Request,
+                          meeting_id: Optional[str] = Query(default=None, max_length=200),
+                          limit: int = Query(default=50, ge=1, le=100)):
+        if app.state.qa_history is None:
+            return {"turns": []}
+        scope = getattr(http.state, "allowed_meetings", None)
+        target = (meeting_id or "").strip()
+        if scope is not None and target and target not in scope:
+            raise HTTPException(status_code=404, detail="meeting not found")
+        turns = await asyncio.to_thread(app.state.qa_history.list_turns, current_user(http), target, limit=limit)
+        return {"turns": turns}
+
+    @app.delete("/api/agent/history", status_code=204)
+    async def clear_history(http: Request, meeting_id: Optional[str] = Query(default=None, max_length=200)):
+        if app.state.qa_history is None:
+            return
+        target = None if meeting_id is None else meeting_id.strip()
+        await asyncio.to_thread(app.state.qa_history.delete_turns, current_user(http), target)
+
+    @app.delete("/api/agent/history/{turn_id}", status_code=204)
+    async def delete_history_turn(turn_id: str, http: Request):
+        if app.state.qa_history is None:
+            raise HTTPException(status_code=404, detail="history item not found")
+        deleted = await asyncio.to_thread(app.state.qa_history.delete_turn, current_user(http), turn_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="history item not found")
 
     @app.post("/api/agent/ask")
     async def agent_ask(request: AgentAskRequest, http: Request):
@@ -200,8 +286,14 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             can_open_audio = TASK_STREAM_PERMISSIONS <= getattr(http.state, "permissions", set())
         else:
             can_open_audio = scope is None
+        history_payload = [item.model_dump() for item in request.history]
+        username = current_user(http)
 
         def invoke():
+            effective_question = question
+            if history_payload and graph_factory is None and client is not None:
+                from .real_agent import contextualize_question
+                effective_question = contextualize_question(client, question, history_payload)
             label = None
             if request.meeting_id:
                 try:
@@ -214,21 +306,34 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 name = row["meeting_name"] if isinstance(row, dict) else row[0]
                 label = f"meeting_id={request.meeting_id}; meeting_name={name}"
                 from .minutes import overview_section
-                section = overview_section(question)
+                section = overview_section(effective_question)
                 if section:
                     overview = summarize_meeting(request.meeting_id, section, can_open_audio)
                     if overview is not None:
-                        return overview
+                        return overview, effective_question
             graph = (graph_for(label) if scope is None else
                      make_graph(label, allowed_meeting_ids=scope))
-            state = graph.invoke({"question": question, "meeting_id": request.meeting_id,
+            state = graph.invoke({"question": effective_question, "meeting_id": request.meeting_id,
                                   "retry_count": 0, "status": "running", "trace": []}, {"recursion_limit": 40})
             if state.get("status") == "answered" and can_open_audio and processing_store is not None:
                 attach_audio_sources(state)
-            return state
+            return state, effective_question
 
         try:
-            return _public_result(await asyncio.to_thread(invoke))
+            state, effective_question = await asyncio.to_thread(invoke)
+            payload = _public_result(state)
+            if effective_question != question:
+                payload["effective_question"] = effective_question
+            if app.state.qa_history is not None and payload["status"] in {"answered", "abstained"}:
+                try:
+                    saved = await asyncio.to_thread(
+                        app.state.qa_history.save_turn, username, request.meeting_id or "", question, payload
+                    )
+                    payload["turn_id"] = saved["turn_id"]
+                    payload["created_at"] = saved["created_at"]
+                except Exception as exc:
+                    logger.warning("Failed to persist QA history (%s)", type(exc).__name__)
+            return payload
         except HTTPException:
             raise
         except (TimeoutError, OSError) as exc:
@@ -468,17 +573,25 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
 
     async def index_pending_loop():
         store = app.state.processing_store
+        backoff = 1.0
         while not index_stop.is_set():
             worker_id = "api-indexer-" + str(uuid.uuid4())
             try:
                 job = await asyncio.to_thread(store.claim_index, worker_id)
+                backoff = 1.0
                 if job:
                     await asyncio.to_thread(index_job, job, worker_id)
                     continue
             except Exception:
-                logger.exception("index queue unavailable")
+                logger.exception("index queue unavailable; backing off %.0fs", backoff)
+                try:
+                    await asyncio.wait_for(index_stop.wait(), timeout=backoff)
+                except asyncio.TimeoutError:
+                    pass
+                backoff = min(30.0, backoff * 2)
+                continue
             try:
-                await asyncio.wait_for(index_stop.wait(), timeout=1)
+                await asyncio.wait_for(index_stop.wait(), timeout=1.5)
             except asyncio.TimeoutError:
                 pass
 
@@ -521,11 +634,13 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             raise HTTPException(status_code=422, detail=str(exc))
 
     @app.get("/api/process/tasks")
-    async def task_page(meeting_id: str = Query(min_length=1, max_length=200),
+    async def task_page(meeting_id: Optional[str] = Query(default=None, min_length=1, max_length=200),
                         status: Optional[str] = Query(default=None),
                         limit: int = Query(default=50, ge=1, le=100),
                         cursor: Optional[str] = Query(default=None, max_length=4096)):
         try:
+            if meeting_id is None:
+                return await asyncio.to_thread(store_or_503().list_recent_tasks, status=status, limit=limit)
             return await asyncio.to_thread(store_or_503().list_tasks, meeting_id,
                                            status=status, limit=limit, cursor=cursor)
         except ValueError as exc:

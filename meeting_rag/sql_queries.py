@@ -54,12 +54,23 @@ def _decode_cursor(cursor, scope, *, numeric):
         raise ValueError("invalid cursor or cursor does not match query scope") from None
 
 
-def meeting_page_query(limit=50, cursor=None, *, mysql=False):
+def _escape_like(value):
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def meeting_page_query(limit=50, cursor=None, *, mysql=False, query=None):
     _limit(limit)
-    scope = ["meetings"]
+    search = (query or "").strip()
+    scope = ["meetings", search] if search else ["meetings"]
     predicate = "visible=1" if mysql else "ready_version IS NOT NULL"
     sql = "SELECT meeting_id, meeting_name, status, updated_at FROM meetings WHERE " + predicate
     params = []
+    if search:
+        pattern = f"%{_escape_like(search.casefold())}%"
+        sql += " AND (LOWER(meeting_name) LIKE ? ESCAPE '\\\\' OR LOWER(meeting_id) LIKE ? ESCAPE '\\\\')" if mysql else (
+            " AND (LOWER(meeting_name) LIKE ? ESCAPE '\\' OR LOWER(meeting_id) LIKE ? ESCAPE '\\')"
+        )
+        params.extend((pattern, pattern))
     if cursor is not None:
         stamp, meeting_id = _decode_cursor(cursor, scope, numeric=False)
         if mysql:
