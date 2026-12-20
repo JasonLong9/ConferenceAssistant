@@ -20,14 +20,17 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 
-def cer(reference_path, start, end, hypothesis):
+def cer(reference_path, start, end, hypothesis, *, simplify=False):
     """Chronological, normalized character edit distance against TextGrid."""
     raw = reference_path.read_text(encoding="utf-8")
     rows = [(float(a), t) for a, b, t in re.findall(
         r'intervals \[\d+\]:\s*xmin = ([\d.]+)\s*xmax = ([\d.]+)\s*text = "([^"]*)"', raw)
-        if start <= float(a) and float(b) <= end and t.strip()]
+        if start - 1e-6 <= float(a) and float(b) <= end + 1e-6 and t.strip()]
     def normalize(text):
         text = re.sub(r"<[^>]*>", "", unicodedata.normalize("NFKC", text).casefold())
+        if simplify:
+            from opencc import OpenCC
+            text = OpenCC("t2s").convert(text)
         return "".join(c for c in text if c.isalnum())
     ref = normalize("".join(t for _, t in sorted(rows)))
     hyp = normalize(hypothesis)
@@ -61,6 +64,7 @@ def main():
     parser.add_argument("--holdout", type=Path, help="public audio manifest; run only the annotated third-party recording")
     parser.add_argument("--reference", type=Path, help="local public TextGrid for holdout CER")
     parser.add_argument("--baseline-ref", help="load the prior tracked API/minutes/agent modules into this isolated process")
+    parser.add_argument("--asr-baseline-ref", help="load prior tracked ASR and processing modules for a matched audio run")
     args = parser.parse_args()
     if args.browser_existing:
         if not (args.output / "report.json").is_file():
@@ -69,6 +73,13 @@ def main():
     else:
         args.output.mkdir(parents=True, exist_ok=False)
     load_dotenv(ROOT / ".env")
+    if args.asr_baseline_ref:
+        if not re.fullmatch(r"[0-9a-f]{7,40}", args.asr_baseline_ref):
+            parser.error("asr-baseline-ref must be an explicit commit hash")
+        for name in ("audio_speakers", "asr_review", "processing"):
+            module = importlib.import_module("meeting_rag." + name)
+            source = subprocess.check_output(["git", "show", f"{args.asr_baseline_ref}:meeting_rag/{name}.py"], cwd=ROOT)
+            exec(compile(source, f"{args.asr_baseline_ref}:{name}.py", "exec"), module.__dict__)
     if args.baseline_ref:
         if not re.fullmatch(r"[0-9a-f]{7,40}", args.baseline_ref):
             parser.error("baseline-ref must be an explicit commit hash")
@@ -102,7 +113,7 @@ def main():
         if time.monotonic() > deadline:
             raise RuntimeError("HTTP server did not start")
         time.sleep(.1)
-    report = {"model": client.model, "plan": args.baseline_ref or "working-tree",
+    report = {"model": client.model, "plan": args.baseline_ref or args.asr_baseline_ref or "working-tree",
               "profile": "SQLite/Chroma/BGE hybrid, real Xing, isolated bearer", "meetings": []}
     def persist():
         (args.output / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -115,6 +126,7 @@ def main():
 
     def upload(meeting, filename, data):
         started = time.perf_counter()
+        before = client.usage_snapshot() if hasattr(client, "usage_snapshot") else None
         result, elapsed = call("POST", "/api/process/upload", data={"meeting_id": meeting},
                                files={"file": (filename, data)})
         task = result["task_id"]
@@ -130,8 +142,12 @@ def main():
                 raise RuntimeError("processing/indexing failed")
             if state["status"] == "succeeded" and state.get("index_status") == "ready":
                 payload, _ = call("GET", f"/api/process/tasks/{task}/result")
-                return {"task": task, "upload": elapsed, "total": round(time.perf_counter() - started, 3),
-                        "phases": phases, "result": payload}
+                result = {"task": task, "upload": elapsed, "total": round(time.perf_counter() - started, 3),
+                          "phases": phases, "result": payload}
+                if before is not None:
+                    after = client.usage_snapshot()
+                    result["usage"] = {key: after[key] - before[key] for key in before}
+                return result
             time.sleep(.5)
         raise TimeoutError("processing timeout")
 

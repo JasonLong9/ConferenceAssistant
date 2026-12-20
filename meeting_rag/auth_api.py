@@ -106,6 +106,7 @@ ROUTES = (
     ("DELETE", r"/api/auth/users/[^/]+", {"auth:manage"}),
     ("GET", r"/api/auth/me", set()),
     ("GET", r"/api/agent/mode", set()),
+    ("GET", r"/api/agent/metrics", TASK_STREAM_PERMISSIONS),
     ("POST", r"/api/auth/logout", set()),
 )
 

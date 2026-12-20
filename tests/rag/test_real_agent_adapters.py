@@ -140,6 +140,22 @@ class RealAdapterTests(unittest.TestCase):
                 self.assertEqual(payload["model"], xing.model)
                 self.assertFalse(payload["enable_thinking"])
 
+    def test_provider_usage_is_counted_without_storing_messages(self):
+        from meeting_rag.real_agent import ChatClient
+        environment = {"CONFERENCE_MODEL_MODE": "xing", "SILICONFLOW_API_KEY": "test-key"}
+        response = io.BytesIO(b'{"choices":[{"message":{"content":"{}"}}],"usage":{"prompt_tokens":100,"completion_tokens":12,"prompt_tokens_details":{"cached_tokens":40}}}')
+        with patch.dict("os.environ", environment, clear=True):
+            client = ChatClient()
+            with patch("urllib.request.urlopen", return_value=response):
+                client.complete_json("system", "question")
+            usage = client.usage_snapshot()
+        self.assertEqual(usage["requests"], 1)
+        self.assertEqual(usage["reported_requests"], 1)
+        self.assertEqual(usage["prompt_tokens"], 100)
+        self.assertEqual(usage["completion_tokens"], 12)
+        self.assertEqual(usage["cached_prompt_tokens"], 40)
+        self.assertNotIn("messages", usage)
+
     def test_siliconflow_short_references_round_trip(self):
         client = FakeClient([{"answer": "答", "claims": [{"text": "答", "citations": ["S1"]}]},
                              {"answer": "答", "claims": [{"text": "答", "citations": ["S9"]}]}])

@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .media import PermanentProcessingError, media_tool
 
-ASR_VERSION = "whisper-beam3-batched-v3"
+ASR_VERSION = "whisper-beam3-batched-v4"
 GAP_RECOVERY_VERSION = "sensevoice-voiced-gaps-v2"
 OVERLAP_RECOVERY_VERSION = "pyannote-confirmation-dual-v1"
 SAMPLE_RATE = 16000
@@ -37,6 +37,28 @@ def suspicious_transcript(segments):
 
 def normalized_speech(text):
     return re.sub(r"[^\w]", "", text.casefold())
+
+
+def asr_options():
+    """Optional recording-language and domain hints, with bounded GPU batching."""
+    language = os.getenv("CONFERENCE_ASR_LANGUAGE", "").strip() or None
+    hotwords = os.getenv("CONFERENCE_ASR_HOTWORDS", "").strip()
+    if len(hotwords) > 600:
+        raise PermanentProcessingError("ASR hotwords must be at most 600 characters")
+    try:
+        batch_size = int(os.getenv("CONFERENCE_ASR_BATCH_SIZE", "4"))
+    except ValueError as exc:
+        raise PermanentProcessingError("invalid ASR batch size") from exc
+    if not 1 <= batch_size <= 16:
+        raise PermanentProcessingError("ASR batch size must be between 1 and 16")
+    return language, hotwords, batch_size
+
+
+def audio_config_version():
+    """Distinguish a new audio upload when its decoder configuration changes."""
+    from .chunks import digest
+    language, hotwords, batch_size = asr_options()
+    return "asr:" + digest([ASR_VERSION, language, hotwords, batch_size])
 
 
 def recheck_uncertain_rows(samples, rows, recognize, verify):
@@ -94,9 +116,10 @@ def recover_short_gaps(path, rows, recognize, verify, *, duration=None):
         gaps.append((covered_until, duration))
 
     additions = []
+    reader = AudioWindowReader(path)
     for gap_start, gap_end in gaps:
         try:
-            samples = decode(path, gap_start, gap_end)
+            samples = reader.read(gap_start, gap_end)
             spans = get_speech_timestamps(samples, options)
         except Exception as exc:
             logging.getLogger(__name__).warning("Short speech window unavailable (%s)", type(exc).__name__)
@@ -328,6 +351,7 @@ class SenseVoiceGapRecovery:
 class WhisperTranscriber:
     def __init__(self, model_dir, device):
         self.model_dir = model_dir
+        self.language, self.hotwords, self.batch_size = asr_options()
         self.auto = device == "auto"
         if self.auto:
             import ctranslate2
@@ -389,18 +413,27 @@ class WhisperTranscriber:
     def _transcribe(self, samples):
         options = dict(beam_size=3, temperature=0, vad_filter=True, word_timestamps=True,
                        condition_on_previous_text=False, vad_parameters={"min_silence_duration_ms": 500})
+        if self.language:
+            options["language"] = self.language
+        if self.hotwords:
+            options["hotwords"] = self.hotwords
         if self.batch is not None:
-            try:
-                segments, _ = self.batch.transcribe(samples, batch_size=4, **options)
-                segments = list(segments)
-                if not suspicious_transcript(segments):
-                    return self._rows(segments)
-                logging.getLogger(__name__).info("Rechecking a low-confidence audio window")
-            except RuntimeError as exc:
-                if "out of memory" not in str(exc).lower():
-                    raise
-                logging.getLogger(__name__).warning("GPU batch too large, switching to one window at a time")
-                self.batch = None
+            while self.batch is not None:
+                try:
+                    segments, _ = self.batch.transcribe(samples, batch_size=self.batch_size, **options)
+                    segments = list(segments)
+                    if not suspicious_transcript(segments):
+                        return self._rows(segments)
+                    logging.getLogger(__name__).info("Rechecking a low-confidence audio window")
+                    break
+                except RuntimeError as exc:
+                    if "out of memory" not in str(exc).lower():
+                        raise
+                    if self.batch_size > 1:
+                        self.batch_size = max(1, self.batch_size // 2)
+                        logging.getLogger(__name__).warning("GPU batch reduced to %s", self.batch_size)
+                    else:
+                        self.batch = None
         options["vad_parameters"] = {"min_silence_duration_ms": 2000}
         segments, _ = self.model.transcribe(samples, **options)
         return self._rows(segments)
@@ -446,6 +479,26 @@ def decode(path, start=None, end=None):
     command.extend(("-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"))
     output = subprocess.run(command, check=True, capture_output=True, timeout=120)
     return np.frombuffer(output.stdout, dtype="<f4").copy()
+
+
+class AudioWindowReader:
+    """Reuse bounded decoded PCM across chronological short audio reads."""
+
+    def __init__(self, path, *, window_seconds=120, decoder=None):
+        self.path = path
+        self.window_seconds = window_seconds
+        self.decoder = decoder or decode
+        self.samples = None
+        self.left = self.right = 0
+
+    def read(self, start, end):
+        left = max(0, round(start * SAMPLE_RATE))
+        right = max(left, round(end * SAMPLE_RATE))
+        if self.samples is None or left < self.left or right > self.right:
+            self.left = left
+            self.right = max(right, left + round(self.window_seconds * SAMPLE_RATE))
+            self.samples = self.decoder(self.path, self.left / SAMPLE_RATE, self.right / SAMPLE_RATE)
+        return self.samples[left - self.left:right - self.left]
 
 
 def speaker_windows(rows):

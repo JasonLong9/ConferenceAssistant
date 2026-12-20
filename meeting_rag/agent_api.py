@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from .processing import AUDIO, INDEX_LEASE, RECORDING_PART_MAX_BYTES, LeaseLost, TaskStore, keep_lease
 from .service import RagService
 from .chunks import build_chunks
+from .media import PermanentProcessingError
 
 logger = logging.getLogger(__name__)
 SSE_AUTH_INTERVAL = 5.0
@@ -236,6 +237,14 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
     @app.get("/api/agent/mode")
     async def agent_mode():
         return {"mock": bool(app.state.demo_mode)}
+
+    @app.get("/api/agent/metrics")
+    async def agent_metrics():
+        snapshot = getattr(client, "usage_snapshot", None)
+        usage = snapshot() if callable(snapshot) else None
+        return {"model": getattr(client, "model", None) if isinstance(usage, dict) else None,
+                "scope": "api_process_since_start",
+                "usage": usage if isinstance(usage, dict) else None}
 
     def current_user(http: Request) -> str:
         user = getattr(http.state, "username", None)
@@ -879,8 +888,16 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
     async def upload_material(meeting_id: str = Form(...), file: UploadFile = File(...),
                               idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key")):
         try:
-            task_id = await asyncio.to_thread(store_or_503().submit_stream, meeting_id.strip(), file.filename or "upload.bin", file.file, idempotency_key=idempotency_key)
+            filename = file.filename or "upload.bin"
+            version = "processing-v1"
+            if Path(filename).suffix.lower() in AUDIO:
+                from .audio_speakers import audio_config_version
+                version = audio_config_version()
+            task_id = await asyncio.to_thread(store_or_503().submit_stream, meeting_id.strip(), filename,
+                                              file.file, idempotency_key=idempotency_key, config_version=version)
             return {"task_id": task_id, "status": "queued"}
+        except PermanentProcessingError as exc:
+            raise HTTPException(status_code=503, detail="audio recognition configuration unavailable") from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
 

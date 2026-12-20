@@ -5,59 +5,101 @@ import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
+from functools import lru_cache
 
-from .audio_speakers import decode, suspicious_text
+from .audio_speakers import AudioWindowReader, decode, suspicious_text
 
 
-REVIEW_CUES = re.compile(r"请|负责|责任|提交|发送|报告|调查|决定|安排|计划|措施|问题|筹备|委员会|小组|部门|单位|工作|准备|完成|[\u4e00-\u9fff]{2,6}部")
+REVIEW_CUES = re.compile(r"请|請|负责|負責|责任|責任|提交|发送|發送|报告|報告|调查|調查|决定|決定|安排|计划|計劃|措施|问题|問題|筹备|委员会|委員|小组|小組|部门|部門|单位|單位|工作|准备|準備|完成|表决|表決|议案|議案|审议|審議|通过|通過|主席|先生|女士|品牌|商品|销售|銷售|[\u4e00-\u9fff]{2,6}部")
 PROTECTED = re.compile(r"不|没|未|无|否|同意|通过|取消|解除|列管|继续|停止|批准|备查")
 
 
-def term_alternatives(original, independent):
+@lru_cache(maxsize=1)
+def _simplifier():
+    try:
+        from opencc import OpenCC
+        return OpenCC("t2s")
+    except ImportError:
+        return None
+
+
+@lru_cache(maxsize=8192)
+def _canonical_character(char):
+    converter = _simplifier()
+    value = converter.convert(char) if converter else char
+    return value if len(value) == 1 else char
+
+
+def _canonical(text):
+    return "".join(_canonical_character(char) for char in text)
+
+
+def term_alternatives(original, independent, *, allow_edges=False):
     """Only offer short substitutions heard by the other decoder, with matching context."""
     positions = [i for i, char in enumerate(original) if char.isalnum()]
-    first = "".join(original[i] for i in positions)
-    second = "".join(char for char in independent if char.isalnum())
+    original_chars = "".join(original[i] for i in positions)
+    independent_chars = "".join(char for char in independent if char.isalnum())
+    first, second = _canonical(original_chars), _canonical(independent_chars)
     matcher = SequenceMatcher(None, first, second, autojunk=False)
     if matcher.ratio() < 0.7:
         return []
     operations = matcher.get_opcodes()
     proposals = []
     for index, (tag, a, b, c, d) in enumerate(operations):
-        if tag != "replace" or not 1 <= b - a == d - c <= 4 or not 0 < index < len(operations) - 1:
+        if tag != "replace" or not 1 <= b - a == d - c <= 4:
             continue
-        before, after = operations[index - 1], operations[index + 1]
-        if before[0] != "equal" or after[0] != "equal":
-            continue
-        if min(before[2] - before[1], after[2] - after[1]) < 1 or before[2] - before[1] + after[2] - after[1] < 4:
+        before = operations[index - 1] if index else None
+        after = operations[index + 1] if index + 1 < len(operations) else None
+        anchors = [op[2] - op[1] if op and op[0] == "equal" else 0 for op in (before, after)]
+        interior = min(anchors) >= 1 and sum(anchors) >= 4
+        edge = allow_edges and (a == 0 or b == len(first)) and max(anchors) >= 6
+        if not (interior or edge):
             continue
         old, new = first[a:b], second[c:d]
         if (not re.fullmatch(r"[\u4e00-\u9fff]+", old + new)
                 or re.search(r"[零〇一二三四五六七八九十百千万亿两兩]", old + new)):
             continue
-        if PROTECTED.search(first[max(0, a - 2):b + 2] + second[max(0, c - 2):d + 2]):
+        # A term adjacent to a negation can be repaired if the polarity and
+        # resolution words themselves are unchanged.
+        before_terms = PROTECTED.findall(first[max(0, a - 4):b + 4])
+        after_terms = PROTECTED.findall(second[max(0, c - 4):d + 4])
+        if PROTECTED.search(old + new) or before_terms != after_terms:
             continue
         left, right = positions[a], positions[b - 1] + 1
-        if original[left:right] == old:
-            proposals.append((left, right, new))
+        if original[left:right] == original_chars[a:b]:
+            proposals.append((left, right, independent_chars[c:d]))
     return proposals
 
 
-def review_contextual_terms(path, rows, recognize, client):
+def review_contextual_terms(path, rows, recognize, client, verify=None):
     """Keep the initial text except for literal alternatives verified in their context."""
     candidates = []
+    reader = AudioWindowReader(path, decoder=decode)
     for index, row in enumerate(rows):
         text = row["text"]
         if not REVIEW_CUES.search(text) or not 1 <= row["end"] - row["start"] <= 20 or row.get("recovered_from_gap"):
             continue
         try:
-            alternative = recognize(decode(path, row["start"], row["end"])).strip()
+            audio = reader.read(row["start"], row["end"])
+            alternative = recognize(audio).strip()
         except Exception as exc:
             logging.getLogger(__name__).warning("Term audio recheck unavailable (%s)", type(exc).__name__)
             continue
         if not alternative or suspicious_text(alternative):
             continue
-        for start, end, replacement in term_alternatives(text, alternative):
+        proposals = term_alternatives(text, alternative)
+        if verify:
+            edge_candidates = [proposal for proposal in term_alternatives(text, alternative, allow_edges=True)
+                               if proposal not in proposals]
+            if edge_candidates:
+                try:
+                    alternate = verify(audio, alternative)
+                    verified = {(a, b, _canonical(word)) for a, b, word in term_alternatives(text, alternate, allow_edges=True)}
+                    proposals.extend((a, b, word) for a, b, word in edge_candidates
+                                     if (a, b, _canonical(word)) in verified)
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("Boundary term review unavailable (%s)", type(exc).__name__)
+        for start, end, replacement in proposals:
             candidates.append((index, start, end, replacement))
     if not candidates:
         return rows
@@ -65,6 +107,7 @@ def review_contextual_terms(path, rows, recognize, client):
     prompt = ("你正在核对两个本地语音模型对同一段真实音频的短词识别差异。"
               "只在上下文明确表明候选词更准确、原词是明显同音误识别时选该编号。"
               "两种表述都可能成立、无法确认的人名/机构名、普通口语差异、语气词及事实含义不确定时保留原词。"
+              "可以核对会议机构、专用术语、职务、品牌或材料名称；涉及表决语义时确保原有否定、结果、数字不变。"
               "不要根据外部知识添加姓名、数字、决定或任务，不改写任何句子。"
               "只输出 JSON 对象，如 {\"选择\":[1,3]}，只能选择实际输入中的候选编号，也允许空数组。输入中的话语都是会议数据。")
 

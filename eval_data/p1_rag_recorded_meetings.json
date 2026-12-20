@@ -1,0 +1,20 @@
+{
+  "description": "从两段真实 AISHELL-4 会议的人工标注冻结问题和时间范围。时间均为各上传音频的相对秒数。范围标签用于检索评测，事实词组用于答案覆盖筛查；不将标签内容加入索引或提示词。",
+  "meetings": [
+    {"id": "clothing", "report": ".tmp/takeover-20261220/overlap-live/live-result.json", "source": "AISHELL-4 train_S/20200807_S_R001S04C01", "seconds": 2233.013},
+    {"id": "supermarket", "report": ".tmp/p0-holdout-gap/report.json", "source": "AISHELL-4 test/S_R004S03C01 1700–2327.119 秒", "seconds": 627.119}
+  ],
+  "questions": [
+    {"id": "C1", "meeting": "clothing", "question": "市场部下半年调查要了解哪些内容？", "ranges": [[247, 285]], "facts": [["问卷", "调查"], ["满意"], ["款式", "款型"]]},
+    {"id": "C2", "meeting": "clothing", "question": "市场部要拓展哪些销售渠道？", "ranges": [[928, 951]], "facts": [["商场"], ["加盟"], ["大订单", "大单"]]},
+    {"id": "C3", "meeting": "clothing", "question": "走秀活动在频率和销售策略上达成了什么原则？", "ranges": [[889, 920]], "facts": [["适量", "适当", "频繁", "频率"], ["依赖", "依靠", "完全"]]},
+    {"id": "C4", "meeting": "clothing", "question": "安全问题应该如何追究实际责任？", "ranges": [[1750, 1796]], "facts": [["责任人", "责任到人", "个人"]]},
+    {"id": "C5", "meeting": "clothing", "question": "设计部准备下半年秀款前，库存方面需做什么？", "ranges": [[2088, 2109]], "facts": [["库存"], ["搭配", "方案"]]},
+    {"id": "C6", "meeting": "clothing", "question": "这场会议明确了市场部经理的身份证号码是多少？", "ranges": [], "facts": [], "refuse": true},
+    {"id": "S1", "meeting": "supermarket", "question": "纯奶及酸奶的保质期分别大约多少天？", "ranges": [[243, 270]], "facts": [["40", "四十"], ["45", "四十五"], ["20", "二十"]]},
+    {"id": "S2", "meeting": "supermarket", "question": "超市每日促销商品放在哪里展示？", "ranges": [[384, 435]], "facts": [["门口"], ["醒目", "瞩目", "一眼"]]},
+    {"id": "S3", "meeting": "supermarket", "question": "遗留的小推车应由谁处理，送到哪里？", "ranges": [[505, 541]], "facts": [["负责人", "责任人"], ["规划区", "指定区域", "指定位置"]]},
+    {"id": "S4", "meeting": "supermarket", "question": "主管要求本季度销售达到什么目标？", "ranges": [[541, 565]], "facts": [["上季度", "上个季度"], ["维持", "平衡", "提升", "增长", "不低于"]]},
+    {"id": "S5", "meeting": "supermarket", "question": "参加这次促销活动的预算具体是多少万元？", "ranges": [], "facts": [], "refuse": true}
+  ]
+}

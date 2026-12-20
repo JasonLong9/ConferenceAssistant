@@ -46,6 +46,20 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn('会议 Agent 问答', response.text)
 
+    def test_usage_metrics_require_global_task_permission(self):
+        meter = SimpleNamespace(model="fixture", usage_snapshot=lambda: {"requests": 3, "prompt_tokens": 42})
+        auth = Mock()
+        auth.authenticate.side_effect = lambda supplied: (
+            ("admin", TASK_STREAM_PERMISSIONS, None) if supplied == "admin-fixture"
+            else ("reader", {"meetings:ask"}, frozenset({"m1"})) if supplied == "reader-fixture" else None
+        )
+        client = TestClient(create_agent_app(self.service, meter, auth=auth))
+        self.assertEqual(client.get("/api/agent/metrics").status_code, 401)
+        self.assertEqual(client.get("/api/agent/metrics", headers={"Authorization": "Bearer reader-fixture"}).status_code, 403)
+        allowed = client.get("/api/agent/metrics", headers={"Authorization": "Bearer admin-fixture"})
+        self.assertEqual(allowed.status_code, 200)
+        self.assertEqual(allowed.json()["usage"], {"requests": 3, "prompt_tokens": 42})
+
     def test_oversized_recording_part_is_rejected_before_storage(self):
         store = Mock()
         client = TestClient(create_agent_app(self.service, object(), processing_store=store))

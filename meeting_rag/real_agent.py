@@ -11,8 +11,10 @@ import json
 import logging
 import os
 import re
+import time
 import urllib.request
 import urllib.error
+from threading import Lock
 from itertools import zip_longest
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -43,6 +45,10 @@ class ChatClient:
                  endpoint: Optional[str] = None, timeout: Optional[float] = None, mode: Optional[str] = None):
         mode = (mode or os.getenv("CONFERENCE_MODEL_MODE", "public")).strip().lower()
         self.mode = mode
+        self._usage_lock = Lock()
+        self._usage = {"requests": 0, "reported_requests": 0, "prompt_tokens": 0,
+                       "completion_tokens": 0, "cached_prompt_tokens": 0,
+                       "cache_reported_requests": 0, "model_seconds": 0.0}
         self.timeout = timeout if timeout is not None else (180.0 if mode == "siliconflow" else 60.0)
         if mode in PROVIDERS:
             config = ModelRuntime.from_env(mode)
@@ -60,6 +66,31 @@ class ChatClient:
 
     def complete_json(self, system: str, user: str) -> Dict[str, Any]:
         return _json_object(self.complete(system, user, structured=True))
+
+    def usage_snapshot(self):
+        """Return cumulative provider usage without retaining prompts or responses."""
+        with self._usage_lock:
+            return dict(self._usage)
+
+    def _record_usage(self, body):
+        usage = (body.get("usage") or {}) if isinstance(body, dict) else {}
+        if not isinstance(usage, dict):
+            return
+        prompt = usage.get("prompt_tokens")
+        completion = usage.get("completion_tokens")
+        details = usage.get("prompt_tokens_details") or {}
+        if not isinstance(details, dict):
+            details = {}
+        cached = details.get("cached_tokens", usage.get("prompt_cache_hit_tokens"))
+        with self._usage_lock:
+            if type(prompt) is not int or type(completion) is not int or min(prompt, completion) < 0:
+                return
+            self._usage["reported_requests"] += 1
+            self._usage["prompt_tokens"] += prompt
+            self._usage["completion_tokens"] += completion
+            if type(cached) is int and 0 <= cached <= prompt:
+                self._usage["cached_prompt_tokens"] += cached
+                self._usage["cache_reported_requests"] += 1
 
     def complete(self, system: str, user: str, *, structured: bool = False) -> str:
         payload = {
@@ -82,6 +113,9 @@ class ChatClient:
             headers={"Authorization": "Bearer " + self.api_key,
                      "Content-Type": "application/json"},
         )
+        with self._usage_lock:
+            self._usage["requests"] += 1
+        started = time.perf_counter()
         try:
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 body = json.load(response)
@@ -90,6 +124,10 @@ class ChatClient:
         except Exception as exc:
             # Do not leak URLs, credentials or response bodies through errors.
             raise RuntimeError(f"LLM transport failure ({type(exc).__name__})") from None
+        finally:
+            with self._usage_lock:
+                self._usage["model_seconds"] += time.perf_counter() - started
+        self._record_usage(body)
         try:
             content = body["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:

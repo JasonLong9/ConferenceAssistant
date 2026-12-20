@@ -647,6 +647,18 @@ class MaterialProcessor:
         return target
 
     def process(self, task: dict[str, Any]):
+        started = time.perf_counter()
+        last_phase = started
+        timings = {}
+        usage_snapshot = getattr(self.minutes_client, "usage_snapshot", None)
+        before_usage = usage_snapshot() if callable(usage_snapshot) else None
+
+        def finish_phase(name):
+            nonlocal last_phase
+            now = time.perf_counter()
+            timings[name] = round(now - last_phase, 3)
+            last_phase = now
+
         task_id, path, meeting_id = task["task_id"], Path(task["input_path"]), task["meeting_id"]
         suffix = path.suffix.lower()
         checkpoint = task.get("checkpoint") or json.loads(task.get("checkpoint_json") or "{}")
@@ -669,18 +681,22 @@ class MaterialProcessor:
         elif suffix in TEXT:
             raw = path.read_text(encoding="utf-8-sig")
             segments = [{"text": line, "line_start": i, "line_end": i} for i, line in enumerate(raw.splitlines(), 1) if line.strip()]
+            finish_phase("reading")
         else:
             config = {"processor_version": "processing-v2", "input_sha256": input_sha,
                       "asr_config": self.asr_config_version, "strategy": SEGMENT_STRATEGY_VERSION,
                       "segment_seconds": self.segment_seconds, "overlap_seconds": SEGMENT_OVERLAP_SECONDS}
             if self.transcriber is None or getattr(self, "_local_asr", False):
                 from .audio_speakers import (ASR_VERSION, GAP_RECOVERY_VERSION, OVERLAP_RECOVERY_VERSION,
-                                             gap_recovery_paths, overlap_model_path, speaker_model_path)
+                                             asr_options, gap_recovery_paths, overlap_model_path, speaker_model_path)
                 self._local_asr = True
                 model_dir = Path(os.getenv("CONFERENCE_ASR_MODEL_DIR", "whisper-large-v3")).resolve()
                 config["model"] = str(model_dir)
                 config["device"] = os.getenv("CONFERENCE_ASR_DEVICE", "auto")
                 config["decoder"] = ASR_VERSION
+                language, hotwords, batch_size = asr_options()
+                config["decoder_options"] = {"language": language, "batch_size": batch_size,
+                                             "hotwords_sha256": hashlib.sha256(hotwords.encode("utf-8")).hexdigest()}
                 config["model_files"] = [[p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in sorted(model_dir.glob("*")) if p.is_file()]
                 gap_paths = gap_recovery_paths()
                 if gap_paths:
@@ -703,6 +719,7 @@ class MaterialProcessor:
                 checkpoint = {"config": config, "plan": plan, "completed": {}}
                 self.store.update(task_id, stage="transcribing", progress=25, checkpoint=checkpoint, worker_id=task.get("worker_id"))
             checkpoint.setdefault("completed", {})
+            finish_phase("prepare_audio")
             for position, item in enumerate(plan):
                 sid = item["segment_id"]
                 if sid in checkpoint["completed"]:
@@ -736,6 +753,7 @@ class MaterialProcessor:
                 if not self.segmenter:
                     clip.unlink(missing_ok=True)
             segments = [row for item in plan for row in checkpoint["completed"].get(item["segment_id"], [])]
+            finish_phase("transcription")
             if config.get("gap_recovery"):
                 from .audio_speakers import reconcile_gap_rows, recover_short_gaps
                 self.prepare_audio()
@@ -747,9 +765,11 @@ class MaterialProcessor:
                 if self.minutes_client is not None:
                     from .asr_review import review_contextual_terms
                     try:
-                        segments = review_contextual_terms(source, segments, recognize, self.minutes_client)
+                        segments = review_contextual_terms(source, segments, recognize, self.minutes_client,
+                                                           self.transcriber.verify_audio)
                     except Exception as exc:
                         logger.warning("Contextual term review unavailable (%s)", type(exc).__name__)
+            finish_phase("speech_review")
             if config.get("speaker_model"):
                 from .audio_speakers import SpeakerClusterer
                 self.store.update(task_id, stage="identifying_speakers", progress=61,
@@ -757,6 +777,7 @@ class MaterialProcessor:
                 if self.speaker_clusterer is None:
                     self.speaker_clusterer = SpeakerClusterer(speaker_model)
                 segments = self.speaker_clusterer.label(source, segments)
+            finish_phase("speaker_identification")
             if config.get("overlap_recovery"):
                 from .audio_speakers import OverlapDetector, recover_overlap_confirmations
                 try:
@@ -766,6 +787,7 @@ class MaterialProcessor:
                                                               self.transcriber.verify_audio)
                 except Exception as exc:
                     logger.warning("Overlap confirmation recovery unavailable (%s)", type(exc).__name__)
+            finish_phase("overlap_review")
         text = "\n".join(str(x.get("text", "")).strip() for x in segments if str(x.get("text", "")).strip())
         if not text:
             raise ValueError("transcription or text parsing produced no content")
@@ -792,11 +814,16 @@ class MaterialProcessor:
                 logger.warning("Local highlights unavailable (%s)", type(exc).__name__)
         from .minutes import format_notes
         excerpt = "" if sections else (self.summarizer(text) if self.summarizer else local_summary(text))
+        finish_phase("minutes")
         result = {"meeting_id": meeting_id, "source": {"path": str(path), "source_type": "transcript" if suffix not in TEXT else "text"},
                   "transcription_status": "ready", "summary_status": "ready", "index_status": "pending",
                   "transcript": text, "segments": segments,
                   "transcription_device": getattr(self.transcriber, "device", None) if suffix not in TEXT else None,
+                  "processing_timings_seconds": timings,
                   **format_notes(sections, segments, summary_kind, excerpt, coverage)}
+        if isinstance(before_usage, dict):
+            after_usage = usage_snapshot()
+            result["model_usage"] = {key: after_usage[key] - before_usage[key] for key in before_usage}
         if self.indexer:
             self.store.update(task_id, stage="indexing", progress=85, checkpoint=checkpoint, worker_id=task.get("worker_id"))
             try:
@@ -804,6 +831,8 @@ class MaterialProcessor:
             except TypeError:
                 self.indexer(meeting_id, text, segments)
             result["index_status"] = "ready"
+            finish_phase("indexing")
+        timings["total_worker"] = round(time.perf_counter() - started, 3)
         return result
 
 

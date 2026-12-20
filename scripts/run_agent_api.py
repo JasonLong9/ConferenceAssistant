@@ -41,7 +41,9 @@ def main():
     args.milvus_uri = args.milvus_uri or os.getenv('CONFERENCE_MILVUS_URI')
     args.milvus_namespace = args.milvus_namespace or os.getenv('CONFERENCE_MILVUS_NAMESPACE')
     args.reranker_model = args.reranker_model or os.getenv('CONFERENCE_RERANKER_MODEL')
-    retrieval = args.retrieval or ('rerank' if args.reranker_model else 'hybrid')
+    retrieval = args.retrieval or os.getenv('CONFERENCE_RETRIEVAL_MODE') or ('rerank' if args.reranker_model else 'hybrid')
+    if retrieval not in ('vector', 'bm25', 'hybrid', 'rerank'):
+        parser.error('invalid CONFERENCE_RETRIEVAL_MODE')
     if retrieval == 'rerank' and not args.reranker_model:
         parser.error('--retrieval rerank requires --reranker-model')
     if args.milvus_uri and not args.milvus_namespace:
@@ -67,7 +69,9 @@ def main():
     if not auth and not access_tokens and args.host not in ('127.0.0.1', 'localhost', '::1'):
         parser.error('configure authentication before binding to a non-loopback host')
     from meeting_rag.reranker import OnnxReranker
-    reranker = OnnxReranker(args.reranker_model) if args.reranker_model else None
+    default_threads = min(4, os.cpu_count() or 2)
+    reranker = (OnnxReranker(args.reranker_model, threads=int(os.getenv('CONFERENCE_RERANKER_THREADS', str(default_threads))))
+                if retrieval == 'rerank' else None)
     redis_url = os.getenv('CONFERENCE_REDIS_URL', '').strip()
     with ExitStack() as cleanup:
         cache = None

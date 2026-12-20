@@ -67,17 +67,43 @@ class AudioGapRecoveryTests(unittest.TestCase):
 
     def test_contextual_review_selects_only_literal_audio_term_alternatives(self):
         from unittest.mock import Mock
+        import numpy as np
         from meeting_rag.asr_review import review_contextual_terms, term_alternatives
 
         rows = [{"start": 1, "end": 5, "text": "市场部发放调查文件并收集反馈。"}]
         client = Mock()
         client.complete_json.return_value = {"选择": [1, 99]}
-        with patch("meeting_rag.asr_review.decode", return_value=None):
+        with patch("meeting_rag.asr_review.decode", return_value=np.zeros(5 * 16000)):
             reviewed = review_contextual_terms("meeting.wav", rows, lambda _: "市场部发放调查问卷并收集反馈。", client)
         self.assertEqual(reviewed[0]["text"], "市场部发放调查问卷并收集反馈。")
         self.assertEqual(reviewed[0]["asr_original_text"], rows[0]["text"])
         self.assertEqual(term_alternatives("会议明确不同意此方案", "会议明确很同意此方案"), [])
         self.assertEqual(term_alternatives("会议确定第三项指标", "会议确定第二项指标"), [])
+        self.assertEqual(term_alternatives("本次会议同意方案", "本次会议异意方案"), [])
+
+    def test_chinese_script_comparison_preserves_polarity_and_uses_literal_candidate(self):
+        from meeting_rag.asr_review import term_alternatives
+
+        original = "委員會表決附議不成立。"
+        proposals = term_alternatives(original, "委员会表决覆议不成立。")
+        self.assertEqual(len(proposals), 1)
+        start, end, new = proposals[0]
+        self.assertEqual(original[:start] + new + original[end:], "委員會表決覆議不成立。")
+        self.assertEqual(term_alternatives(original, "委员会表决覆议已成立。"), [])
+
+    def test_audio_window_reader_reuses_pcm_and_keeps_exact_sample_boundaries(self):
+        import numpy as np
+        from meeting_rag.audio_speakers import AudioWindowReader
+        reads = []
+        def decoder(path, start, end):
+            reads.append((start, end))
+            return np.arange(round(start * 16000), round(end * 16000), dtype=np.float32)
+        reader = AudioWindowReader("meeting.wav", window_seconds=4, decoder=decoder)
+        self.assertEqual(reader.read(1, 1.5)[0], 16000)
+        self.assertEqual(reader.read(2, 2.5)[-1], 39999)
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(reader.read(6, 7)[0], 96000)
+        self.assertEqual(len(reads), 2)
 
     def test_sparse_speech_requires_agreeing_richer_transcriptions(self):
         import numpy as np
@@ -300,6 +326,9 @@ store.finalize_session(sys.argv[3])
         self.assertEqual(result["index_status"], "pending")
         self.assertEqual(result["segments"][0]["line_start"], 1)
         self.assertEqual(result["summary_sources"][0]["line_start"], 1)
+        self.assertGreaterEqual(result["processing_timings_seconds"]["total_worker"], 0)
+        self.assertIn("reading", result["processing_timings_seconds"])
+        self.assertIn("minutes", result["processing_timings_seconds"])
 
     def test_failed_job_retries_once_then_fails(self):
         task2 = self.store.submit_file("m1", "notes-bad.txt", b"\xff")
@@ -311,6 +340,19 @@ store.finalize_session(sys.argv[3])
         response = TestClient(app).post("/api/process/upload", data={"meeting_id": "m-http"}, files={"file": ("notes.txt", b"hello", "text/plain")})
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.store.get_task(response.json()["task_id"])["status"], "queued")
+
+    def test_audio_upload_with_new_hotwords_creates_new_processing_version(self):
+        api = TestClient(create_agent_app(object(), object(), processing_store=self.store))
+        def submit():
+            return api.post("/api/process/upload", data={"meeting_id": "m-words"},
+                            files={"file": ("sample.wav", b"same audio", "audio/wav")}).json()["task_id"]
+        with patch.dict("os.environ", {"CONFERENCE_ASR_HOTWORDS": ""}):
+            original = submit()
+            self.assertEqual(submit(), original)
+        with patch.dict("os.environ", {"CONFERENCE_ASR_HOTWORDS": "示例业务术语"}):
+            new = submit()
+            self.assertNotEqual(new, original)
+            self.assertEqual(submit(), new)
 
     def test_api_owned_index_queue_marks_ready_after_probe(self):
         class DB:
@@ -389,18 +431,27 @@ store.finalize_session(sys.argv[3])
 
     def test_lease_heartbeat_prevents_reclaim_during_slow_segment(self):
         task_id = self.store.submit_file("m-lease", "sample.wav", b"audio-fixture")
+        entered = threading.Event()
+        release = threading.Event()
         def segmenter(path, work_dir, seconds, overlap):
             work_dir.mkdir(parents=True, exist_ok=True)
             clip = work_dir / "0.wav"; clip.write_bytes(b"clip")
             return [{"segment_id": "000000", "path": str(clip), "start": 0.0, "end": 1.0, "decode_start": 0.0, "decode_end": 1.0}]
         def transcriber(path):
-            time.sleep(0.35)
+            entered.set()
+            if not release.wait(8):
+                raise TimeoutError("test did not release slow transcriber")
             return [{"start": 0.0, "end": 0.2, "text": "slow"}]
-        worker = threading.Thread(target=run_worker, args=(self.store, MaterialProcessor(self.store, transcriber=transcriber, segmenter=segmenter, segment_seconds=3)), kwargs={"once": True, "lease_seconds": 0.1, "heartbeat_seconds": 0.03})
+        worker = threading.Thread(target=run_worker, args=(self.store, MaterialProcessor(self.store, transcriber=transcriber, segmenter=segmenter, segment_seconds=3)), kwargs={"once": True, "lease_seconds": 0.7, "heartbeat_seconds": 0.1})
         worker.start()
-        time.sleep(0.18)
-        self.assertIsNone(self.store.claim("other", lease_seconds=1))
-        worker.join(timeout=3)
+        try:
+            self.assertTrue(entered.wait(5))
+            time.sleep(1.0)  # exceed the original lease with several heartbeat opportunities
+            self.assertGreater(self.store.get_task(task_id)["lease_until"], time.time())
+            self.assertIsNone(self.store.claim("other", lease_seconds=1))
+        finally:
+            release.set()
+            worker.join(timeout=8)
         self.assertEqual(self.store.get_task(task_id)["status"], "succeeded")
 
     def test_old_worker_cannot_finish_after_lease_reclaimed(self):
@@ -428,7 +479,7 @@ store.finalize_session(sys.argv[3])
         row = self.store.get_task(task_id)
         self.assertEqual(row["status"], "running")
         self.assertEqual(list(row["checkpoint"]["completed"]), ["000000"])
-        time.sleep(0.3)  # dead process + expired lease, not lease expiration alone
+        time.sleep(max(0, row["lease_until"] - time.time()) + 0.05)  # dead process + expired lease
         second = subprocess.run(command + ["resume"], capture_output=True, text=True, timeout=15)
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertEqual(self.store.get_task(task_id)["status"], "succeeded")

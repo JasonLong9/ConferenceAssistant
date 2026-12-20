@@ -1,0 +1,13 @@
+{
+  "dataset": "AISHELL-4 official test/S_R004S03C01",
+  "reference_source": "https://huggingface.co/datasets/AISHELL/AISHELL-4/resolve/main/test/TextGrid/S_R004S03C01.TextGrid",
+  "start_seconds": 1830,
+  "end_seconds": 1905,
+  "description": "75秒乳制品讨论片段。采用常见乳制品品牌词表进行可选 ASR 提示边界测试，人工标注仅用于评分；正常生产默认无词表，本样本词表辅助结果不代表盲测泛化。",
+  "terms": ["伊利", "蒙牛", "君乐宝", "养乐多"],
+  "distractor_terms": ["光明", "三元", "旺旺", "特仑苏", "安慕希", "完达山", "飞鹤"],
+  "questions": [
+    {"question": "会议提到第一层陈列哪些全国知名乳制品品牌？", "expected": ["伊利", "蒙牛"]},
+    {"question": "会议提到的第二层乳制品品牌有哪些？", "expected": ["君乐宝", "养乐多"]}
+  ]
+}

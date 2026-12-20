@@ -1,0 +1,12 @@
+{
+  "dataset": "OpenFormosa/parliament 三段公开语音负对照拼接",
+  "source": "https://huggingface.co/datasets/OpenFormosa/parliament",
+  "start_seconds": 0,
+  "end_seconds": 47.656,
+  "description": "正式议事术语专项。旧测试的公开录音及人工标注，包含历史表决、无需表决和询问是否通过。行业议事词表辅助结果单独报告。",
+  "terms": ["立法院", "覆议", "三读", "照案通过"],
+  "questions": [
+    {"question": "原文提到4月11日表决结果是什么？", "expected": ["覆议", "不成立"]},
+    {"question": "这段会议确定了多少万元预算？", "expected": [], "refuse": true}
+  ]
+}

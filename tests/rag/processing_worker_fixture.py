@@ -38,7 +38,8 @@ def main():
             raise RuntimeError("intentional process interruption")
         return [{"start": 0.1, "end": 0.8, "text": f"spoken-{index}"}]
 
-    run_worker(store, MaterialProcessor(store, transcriber=transcriber, segmenter=segmenter, segment_seconds=3), once=True, lease_seconds=0.25, heartbeat_seconds=0.04)
+    run_worker(store, MaterialProcessor(store, transcriber=transcriber, segmenter=segmenter, segment_seconds=3),
+               once=True, lease_seconds=1.25, heartbeat_seconds=0.15)
 
 
 if __name__ == "__main__":
