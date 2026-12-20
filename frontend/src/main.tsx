@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Alert, Avatar, Badge, Button, ConfigProvider, Drawer, Dropdown, Input, Modal, Popconfirm, Progress, Select, Spin, Tooltip, message } from "antd";
+import { Alert, Avatar, Badge, Button, ConfigProvider, Drawer, Dropdown, Input, Modal, Popconfirm, Progress, Segmented, Select, Spin, Tag, Tooltip, message } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import {
   AppstoreOutlined,
@@ -15,12 +15,16 @@ import {
   DownOutlined,
   FileTextOutlined,
   FolderOpenOutlined,
+  FolderOutlined,
   HistoryOutlined,
   LogoutOutlined,
   QuestionCircleOutlined,
   ReloadOutlined,
   RightOutlined,
   SearchOutlined,
+  StarFilled,
+  StarOutlined,
+  TagOutlined,
   UserOutlined,
   BulbOutlined,
   MessageOutlined,
@@ -30,13 +34,14 @@ import { useWorkspace, type AudioLocation, type RecentTask, type Workspace } fro
 import { Capture, type CaptureMode, Login } from "./Dialogs";
 import { EmptyFolder, Microphone, Spark } from "./Artwork";
 import { MeetingDetail } from "./MeetingDetail";
+import { ActionCenter } from "./ActionCenter";
 import { ResponseText, titleOf } from "./display";
 import logo from "../public-logo.svg";
 import "./style.css";
 
-const tabs = ["工作台", "会议库", "AI 问答"] as const;
+const tabs = ["工作台", "会议库", "待办中心", "AI 问答"] as const;
 type Page = (typeof tabs)[number];
-const icons = [<AppstoreOutlined />, <FolderOpenOutlined />, <Spark />];
+const icons = [<AppstoreOutlined />, <FolderOpenOutlined />, <CheckSquareOutlined />, <Spark />];
 const suggestions = [
   { icon: <FileTextOutlined />, text: "总结会议的核心内容" },
   { icon: <CheckSquareOutlined />, text: "有哪些待办事项和负责人？" },
@@ -68,6 +73,7 @@ function Meetings({
   open,
   view,
   onRename,
+  onTags,
   onDelete,
 }: {
   w: Workspace;
@@ -76,6 +82,7 @@ function Meetings({
   open: (id: string) => void;
   view: (id: string) => void;
   onRename: (id: string, currentName: string) => void;
+  onTags: (id: string, tags: string[]) => void;
   onDelete: (id: string) => void;
 }) {
   const search = w.librarySearch;
@@ -105,14 +112,75 @@ function Meetings({
         )}
       </div>
       {full && (
-        <Input
-          prefix={<SearchOutlined />}
-          aria-label="搜索会议"
-          placeholder="按会议名称或编号搜索"
-          value={search}
-          onChange={(e) => w.setLibrarySearch(e.target.value)}
-          allowClear
-        />
+        <div className="library-filters">
+          <div className="filter-bar">
+            <Input
+              prefix={<SearchOutlined />}
+              aria-label="搜索会议"
+              placeholder="按会议名称或编号搜索"
+              value={search}
+              onChange={(e) => w.setLibrarySearch(e.target.value)}
+              allowClear
+            />
+            <Segmented
+              value={w.archivedFilter}
+              onChange={(val) => w.setArchivedFilter(val as "active" | "archived" | "all")}
+              options={[
+                { label: "活跃", value: "active" },
+                { label: "已归档", value: "archived" },
+                { label: "全部", value: "all" },
+              ]}
+            />
+          </div>
+          <div className="filter-bar secondary">
+            <Button
+              size="small"
+              icon={w.starredOnly ? <StarFilled style={{ color: "#e6a23c" }} /> : <StarOutlined />}
+              type={w.starredOnly ? "primary" : "default"}
+              ghost={w.starredOnly}
+              onClick={() => w.setStarredOnly(!w.starredOnly)}
+            >
+              仅看收藏
+            </Button>
+            <Select
+              allowClear
+              size="small"
+              placeholder="按标签筛选"
+              style={{ minWidth: 140 }}
+              value={w.tagFilter || undefined}
+              onChange={(v) => w.setTagFilter(v || "")}
+              options={w.allTags.map((tag) => ({ label: tag, value: tag }))}
+            />
+            <div className="date-range">
+              <input
+                type="date"
+                className="date-input small"
+                aria-label="开始日期"
+                value={w.dateFrom}
+                onChange={(e) => w.setDateFrom(e.target.value)}
+              />
+              <span>至</span>
+              <input
+                type="date"
+                className="date-input small"
+                aria-label="结束日期"
+                value={w.dateTo}
+                onChange={(e) => w.setDateTo(e.target.value)}
+              />
+              {(w.dateFrom || w.dateTo) && (
+                <button
+                  className="link"
+                  onClick={() => {
+                    w.setDateFrom("");
+                    w.setDateTo("");
+                  }}
+                >
+                  清除日期
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
       )}
       {w.loadingMeetings && !list.length ? (
         <div className="center">
@@ -122,13 +190,32 @@ function Meetings({
         <div className="meetings">
           {list.map((m) => (
             <div key={m.meeting_id} className="meeting-row">
+              {!w.scoped && (
+                <button
+                  className="star-btn"
+                  aria-label={m.starred ? "取消收藏" : "收藏会议"}
+                  onClick={() => void w.updateMeetingMeta(m.meeting_id, { starred: !m.starred })}
+                >
+                  {m.starred ? <StarFilled style={{ color: "#e6a23c" }} /> : <StarOutlined />}
+                </button>
+              )}
               <button onClick={() => view(m.meeting_id)} className="meeting">
                 <span className="doc">
                   <FileTextOutlined />
                 </span>
                 <span>
-                  <b title={titleOf(m.meeting_name || m.meeting_id)}>{titleOf(m.meeting_name || m.meeting_id)}</b>
-                  <small>{formatMeetingTime(m.updated_at)}</small>
+                  <b title={titleOf(m.meeting_name || m.meeting_id)}>
+                    {titleOf(m.meeting_name || m.meeting_id)}
+                  </b>
+                  <small className="meeting-meta">
+                    <span>{formatMeetingTime(m.updated_at)}</span>
+                    {m.archived && <Tag>已归档</Tag>}
+                    {(m.tags || []).map((tag) => (
+                      <Tag key={tag} color="purple">
+                        {tag}
+                      </Tag>
+                    ))}
+                  </small>
                 </span>
               </button>
               <div className="row-actions">
@@ -137,6 +224,24 @@ function Meetings({
                 </button>
                 {full && !w.scoped && (
                   <>
+                    <Tooltip title="编辑标签">
+                      <button
+                        className="icon-act"
+                        aria-label={`标签 ${titleOf(m.meeting_name || m.meeting_id)}`}
+                        onClick={() => onTags(m.meeting_id, m.tags || [])}
+                      >
+                        <TagOutlined />
+                      </button>
+                    </Tooltip>
+                    <Tooltip title={m.archived ? "取消归档" : "归档"}>
+                      <button
+                        className="icon-act"
+                        aria-label={`${m.archived ? "取消归档" : "归档"} ${titleOf(m.meeting_name || m.meeting_id)}`}
+                        onClick={() => void w.updateMeetingMeta(m.meeting_id, { archived: !m.archived })}
+                      >
+                        <FolderOutlined />
+                      </button>
+                    </Tooltip>
                     <Tooltip title="重命名">
                       <button
                         className="icon-act"
@@ -148,7 +253,7 @@ function Meetings({
                     </Tooltip>
                     <Popconfirm
                       title="确定删除这场会议吗？"
-                      description="将移除会议索引和相关问答记录。"
+                      description="将移除会议索引、关联待办和问答记录。"
                       okText="删除"
                       cancelText="取消"
                       okButtonProps={{ danger: true }}
@@ -479,6 +584,8 @@ function App() {
   const [tasksOpen, setTasksOpen] = useState(false);
   const [renameTarget, setRenameTarget] = useState<{ id: string; name: string } | null>(null);
   const [renaming, setRenaming] = useState(false);
+  const [tagTarget, setTagTarget] = useState<{ id: string; tags: string[] } | null>(null);
+  const [savingTags, setSavingTags] = useState(false);
   const [capture, setCapture] = useState<CaptureMode | null>(null);
   const [lastMode, setLastMode] = useState<CaptureMode>("上传");
   const [pending, setPending] = useState<CaptureMode | null>(null);
@@ -554,6 +661,22 @@ function App() {
   function openRename(id: string, currentName: string) {
     setRenameTarget({ id, name: currentName });
   }
+  function openTags(id: string, tags: string[]) {
+    setTagTarget({ id, tags });
+  }
+  async function submitTags() {
+    if (!tagTarget || savingTags) return;
+    setSavingTags(true);
+    try {
+      await w.updateMeetingMeta(tagTarget.id, { tags: tagTarget.tags });
+      void message.success("标签已保存");
+      setTagTarget(null);
+    } catch {
+      void message.error("保存标签失败");
+    } finally {
+      setSavingTags(false);
+    }
+  }
   async function submitRename() {
     if (!renameTarget || !renameTarget.name.trim() || renaming) return;
     setRenaming(true);
@@ -627,7 +750,7 @@ function App() {
                 aria-current={page === t ? "page" : undefined}
                 onClick={() => {
                   change(t);
-                  if (t === "会议库" && !w.access) w.setAuthOpen(true);
+                  if ((t === "会议库" || t === "待办中心") && !w.access) w.setAuthOpen(true);
                 }}
               >
                 {icons[i]}
@@ -749,6 +872,8 @@ function App() {
             onRename={openRename}
             onDelete={(id) => void handleDelete(id)}
           />
+        ) : page === "待办中心" ? (
+          <ActionCenter w={w} view={view} />
         ) : (
           <div className="panels">
             {page !== "AI 问答" && (
@@ -759,6 +884,7 @@ function App() {
                 open={open}
                 view={view}
                 onRename={openRename}
+                onTags={openTags}
                 onDelete={(id) => void handleDelete(id)}
               />
             )}
@@ -779,6 +905,26 @@ function App() {
           open(w.uploadMeeting.trim());
         }}
       />
+      <Modal
+        title="编辑会议标签"
+        open={Boolean(tagTarget)}
+        onCancel={() => !savingTags && setTagTarget(null)}
+        onOk={() => void submitTags()}
+        okText="保存"
+        cancelText="取消"
+        confirmLoading={savingTags}
+        centered
+      >
+        <Select
+          mode="tags"
+          style={{ width: "100%" }}
+          maxCount={12}
+          placeholder="输入标签后按回车，如：周会、财务、Q4"
+          value={tagTarget?.tags || []}
+          options={w.allTags.map((tag) => ({ label: tag, value: tag }))}
+          onChange={(tags) => setTagTarget((old) => (old ? { ...old, tags } : old))}
+        />
+      </Modal>
       <Modal
         title="重命名会议"
         open={Boolean(renameTarget)}

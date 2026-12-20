@@ -1,4 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  clearSessionBackup,
+  listAllBackupChunks,
+  markChunkUploaded,
+  saveBackupChunk,
+  type BackupChunk,
+} from "./recordingBackup";
 
 type ProgressEvent = {
   stage: string;
@@ -58,6 +65,20 @@ export type Meeting = {
   meeting_name: string;
   status?: string;
   updated_at?: string;
+  archived?: boolean;
+  starred?: boolean;
+  tags?: string[];
+};
+export type ActionItem = {
+  item_id: string;
+  meeting_id: string;
+  title: string;
+  owner: string;
+  due_date: string;
+  status: string;
+  source_segments: number[];
+  created_at: number;
+  updated_at: number;
 };
 
 const SESSION_KEY = "ca.session.v1";
@@ -175,6 +196,14 @@ export function useWorkspace() {
   const [uploadMeeting, setUploadMeeting] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
+  const [archivedFilter, setArchivedFilter] = useState<"active" | "archived" | "all">("active");
+  const [starredOnly, setStarredOnly] = useState(false);
+  const [tagFilter, setTagFilter] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [allTags, setAllTags] = useState<string[]>([]);
+  const [actions, setActions] = useState<ActionItem[]>([]);
+  const [loadingActions, setLoadingActions] = useState(false);
   const [nextMeetingCursor, setNextMeetingCursor] = useState<string | null>(null);
   const [loadingMeetings, setLoadingMeetings] = useState(false);
   const meetingRequest = useRef<AbortController | null>(null);
@@ -196,7 +225,15 @@ export function useWorkspace() {
   const stream = useRef<AbortController | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const [recording, setRecording] = useState(false);
+  const [recordingPaused, setRecordingPaused] = useState(false);
+  const [recordingElapsed, setRecordingElapsed] = useState(0);
   const [recordingSince, setRecordingSince] = useState(0);
+  const [micLevel, setMicLevel] = useState(0);
+  const [backupChunks, setBackupChunks] = useState<BackupChunk[]>([]);
+  const [syncingBackup, setSyncingBackup] = useState(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const meterFrame = useRef<number | null>(null);
+  const pausedAccum = useRef(0);
   const askRequest = useRef<AbortController | null>(null);
   const answerScope = useRef("");
   useEffect(() => {
@@ -242,6 +279,12 @@ export function useWorkspace() {
     const params = new URLSearchParams({ limit: "50" });
     if (cursor) params.set("cursor", cursor);
     if (search.trim()) params.set("q", search.trim());
+    if (archivedFilter === "active") params.set("archived", "false");
+    else if (archivedFilter === "archived") params.set("archived", "true");
+    if (starredOnly) params.set("starred", "true");
+    if (tagFilter.trim()) params.set("tag", tagFilter.trim());
+    if (dateFrom) params.set("date_from", dateFrom);
+    if (dateTo) params.set("date_to", dateTo);
     setLoadingMeetings(true);
     try {
       const result = await readJson<{ meetings: Meeting[]; next_cursor: string | null }>(
@@ -259,6 +302,34 @@ export function useWorkspace() {
     } finally {
       if (meetingRequest.current === controller) setLoadingMeetings(false);
     }
+  }
+
+  async function loadTags() {
+    if (!access || scoped) return;
+    try {
+      const result = await readJson<{ tags: string[] }>(await request("/api/agent/meetings/tags"));
+      setAllTags(result.tags || []);
+    } catch {
+      // Non-blocking.
+    }
+  }
+
+  async function loadActions() {
+    if (!access || scoped) return;
+    setLoadingActions(true);
+    try {
+      const result = await readJson<{ items: ActionItem[] }>(await request("/api/actions"));
+      setActions(result.items || []);
+    } catch {
+      // Non-blocking.
+    } finally {
+      setLoadingActions(false);
+    }
+  }
+
+  async function refreshBackupState() {
+    const items = await listAllBackupChunks();
+    setBackupChunks(items.filter((item) => !item.uploaded));
   }
 
   async function loadRecentTasks(autoRecover = false) {
@@ -397,10 +468,14 @@ export function useWorkspace() {
       window.clearTimeout(timer);
       meetingRequest.current?.abort();
     };
-  }, [access, token, scoped, librarySearch]);
+  }, [access, token, scoped, librarySearch, archivedFilter, starredOnly, tagFilter, dateFrom, dateTo]);
 
   useEffect(() => {
-    if (access && !scoped) void loadRecentTasks(true);
+    if (access && !scoped) {
+      void loadRecentTasks(true);
+      void loadTags();
+      void refreshBackupState();
+    }
   }, [access, token, scoped]);
 
   useEffect(() => {
@@ -558,12 +633,125 @@ export function useWorkspace() {
     }
   }
 
+  function stopMeter() {
+    if (meterFrame.current != null) {
+      cancelAnimationFrame(meterFrame.current);
+      meterFrame.current = null;
+    }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    setMicLevel(0);
+  }
+
+  function startMeter(media: MediaStream) {
+    stopMeter();
+    try {
+      const ctx = new AudioContext();
+      const source = ctx.createMediaStreamSource(media);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      audioCtxRef.current = ctx;
+      const buffer = new Uint8Array(analyser.frequencyBinCount);
+      const tick = () => {
+        analyser.getByteFrequencyData(buffer);
+        const avg = buffer.reduce((sum, v) => sum + v, 0) / Math.max(1, buffer.length);
+        setMicLevel(Math.min(100, Math.round((avg / 128) * 100)));
+        meterFrame.current = requestAnimationFrame(tick);
+      };
+      meterFrame.current = requestAnimationFrame(tick);
+    } catch {
+      // Optional visual meter.
+    }
+  }
+
+  async function uploadPartWithRetry(base: string, part: number, blob: Blob, sessionId: string) {
+    let lastError: unknown;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const body = new FormData();
+        body.append("sequence", String(part));
+        body.append("file", blob, `segment-${part}.webm`);
+        await readJson(await request(`${base}/parts`, { method: "POST", body }));
+        await markChunkUploaded(sessionId, part);
+        return;
+      } catch (err) {
+        lastError = err;
+        if (attempt < 2) await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+      }
+    }
+    throw lastError;
+  }
+
+  function togglePauseRecording() {
+    const capture = recorder.current;
+    if (!capture) return;
+    if (capture.state === "recording") {
+      capture.pause();
+      pausedAccum.current += (Date.now() - recordingSince) / 1000;
+      setRecordingElapsed(pausedAccum.current);
+      setRecordingPaused(true);
+    } else if (capture.state === "paused") {
+      capture.resume();
+      setRecordingSince(Date.now());
+      setRecordingPaused(false);
+    }
+  }
+
+  async function retryBackupUpload() {
+    if (syncingBackup || !backupChunks.length) return;
+    setSyncingBackup(true);
+    setTaskError("");
+    try {
+      const bySession = new Map<string, BackupChunk[]>();
+      for (const item of backupChunks) {
+        const list = bySession.get(item.sessionId) || [];
+        list.push(item);
+        bySession.set(item.sessionId, list);
+      }
+      for (const [sessionId, chunks] of bySession) {
+        const base = `/api/process/recordings/${encodeURIComponent(sessionId)}`;
+        for (const chunk of chunks.sort((a, b) => a.sequence - b.sequence)) {
+          await uploadPartWithRetry(base, chunk.sequence, chunk.blob, sessionId);
+        }
+        const allForSession = (await listAllBackupChunks()).filter((c) => c.sessionId === sessionId);
+        const body = new FormData();
+        body.append("expected_parts", String(allForSession.length));
+        const res = await request(`${base}/finalize`, { method: "POST", body });
+        if (res.ok) {
+          const result = await res.json();
+          await clearSessionBackup(sessionId);
+          setUploadMeeting(chunks[0].meetingId);
+          setTaskId(result.task_id);
+          setMeeting(chunks[0].meetingId);
+          await follow(result.task_id, chunks[0].meetingId);
+        }
+      }
+      await refreshBackupState();
+    } catch (e) {
+      setTaskError("断网备份补传失败：" + friendly(e));
+    } finally {
+      setSyncingBackup(false);
+    }
+  }
+
+  async function discardBackup() {
+    const ids = new Set(backupChunks.map((c) => c.sessionId));
+    for (const id of ids) await clearSessionBackup(id);
+    await refreshBackupState();
+  }
+
   async function startRecording() {
     if (!uploadMeeting.trim() || processing || taskId) return;
     setTaskError("");
     setProgress(undefined);
     setTaskId("");
     setProcessing(true);
+    pausedAccum.current = 0;
+    setRecordingElapsed(0);
+    setRecordingPaused(false);
     let media: MediaStream | undefined;
     try {
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined")
@@ -574,8 +762,9 @@ export function useWorkspace() {
       if (!mimeType) throw Error("浏览器不支持录音，可上传已有文件");
       media = await navigator.mediaDevices.getUserMedia({ audio: true });
       const capture = new MediaRecorder(media, { mimeType });
+      const meetingName = uploadMeeting.trim();
       const form = new FormData();
-      form.append("meeting_id", uploadMeeting.trim());
+      form.append("meeting_id", meetingName);
       const session = await readJson<{ session_id: string }>(
         await request("/api/process/recordings", { method: "POST", body: form }),
       );
@@ -586,25 +775,37 @@ export function useWorkspace() {
       capture.ondataavailable = (event) => {
         if (!event.data.size) return;
         const part = sequence++;
+        const blob = event.data;
         pending = pending
           .then(async () => {
+            // Always persist locally first so drops or reloads can recover the audio.
+            await saveBackupChunk({
+              sessionId: session.session_id,
+              meetingId: meetingName,
+              sequence: part,
+              blob,
+              uploaded: false,
+              createdAt: Date.now(),
+            });
             if (uploadError) return;
-            const body = new FormData();
-            body.append("sequence", String(part));
-            body.append("file", event.data, `segment-${part}.webm`);
-            await readJson(await request(`${base}/parts`, { method: "POST", body }));
+            await uploadPartWithRetry(base, part, blob, session.session_id);
           })
           .catch((error) => {
             uploadError = error;
           });
       };
       capture.onstop = async () => {
+        stopMeter();
         capture.stream.getTracks().forEach((track) => track.stop());
         recorder.current = null;
         setRecording(false);
+        setRecordingPaused(false);
         try {
           await pending;
-          if (uploadError) throw uploadError;
+          if (uploadError) {
+            await refreshBackupState();
+            throw Error("部分录音分片上传失败，已暂存在本机，恢复网络后可点击“补传本机录音备份”。");
+          }
           const body = new FormData();
           body.append("expected_parts", String(sequence));
           const result = await readJson<{ task_id: string }>(
@@ -613,9 +814,11 @@ export function useWorkspace() {
               body,
             }),
           );
+          await clearSessionBackup(session.session_id);
+          await refreshBackupState();
           setTaskId(result.task_id);
-          setMeeting(uploadMeeting.trim());
-          await follow(result.task_id);
+          setMeeting(meetingName);
+          await follow(result.task_id, meetingName);
         } catch (error) {
           setTaskError(friendly(error));
         } finally {
@@ -623,10 +826,12 @@ export function useWorkspace() {
         }
       };
       recorder.current = capture;
+      startMeter(media);
       capture.start(5000);
       setRecordingSince(Date.now());
       setRecording(true);
     } catch (error) {
+      stopMeter();
       media?.getTracks().forEach((track) => track.stop());
       setTaskError(friendly(error));
       setProcessing(false);
@@ -740,18 +945,95 @@ export function useWorkspace() {
     return updated;
   }
 
+  async function updateMeetingMeta(
+    meetingId: string,
+    patch: { archived?: boolean; starred?: boolean; tags?: string[] },
+  ) {
+    const updated = await readJson<{ meeting_id: string; archived: boolean; starred: boolean; tags: string[] }>(
+      await request(`/api/agent/meetings/${encodeURIComponent(meetingId)}/meta`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      }),
+    );
+    setMeetings((previous) => {
+      const next = previous.map((item) => (item.meeting_id === meetingId ? { ...item, ...updated } : item));
+      if (archivedFilter === "active" && patch.archived === true) {
+        return next.filter((item) => item.meeting_id !== meetingId);
+      }
+      if (archivedFilter === "archived" && patch.archived === false) {
+        return next.filter((item) => item.meeting_id !== meetingId);
+      }
+      if (starredOnly && patch.starred === false) {
+        return next.filter((item) => item.meeting_id !== meetingId);
+      }
+      return next;
+    });
+    if (patch.tags !== undefined) void loadTags();
+    return updated;
+  }
+
+  async function createAction(payload: {
+    meeting_id: string;
+    title: string;
+    owner: string;
+    due_date: string;
+    status: string;
+  }) {
+    const created = await readJson<ActionItem>(
+      await request("/api/actions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      }),
+    );
+    setActions((previous) => [created, ...previous]);
+    return created;
+  }
+
+  async function updateAction(
+    itemId: string,
+    patch: { title?: string; owner?: string; due_date?: string; status?: string },
+  ) {
+    const updated = await readJson<ActionItem>(
+      await request(`/api/actions/${encodeURIComponent(itemId)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      }),
+    );
+    setActions((previous) => previous.map((item) => (item.item_id === itemId ? updated : item)));
+    return updated;
+  }
+
+  async function deleteAction(itemId: string) {
+    const res = await request(`/api/actions/${encodeURIComponent(itemId)}`, { method: "DELETE" });
+    if (!res.ok && res.status !== 204) await readJson(res);
+    setActions((previous) => previous.filter((item) => item.item_id !== itemId));
+  }
+
+  async function importActionsFromTask(targetTaskId: string) {
+    const result = await readJson<{ added: number; skipped: number; items: ActionItem[] }>(
+      await request(`/api/actions/import/${encodeURIComponent(targetTaskId)}`, { method: "POST" }),
+    );
+    if (result.items?.length) setActions((previous) => [...result.items, ...previous]);
+    return result;
+  }
+
   async function deleteMeeting(meetingId: string) {
     const res = await request(`/api/agent/meetings/${encodeURIComponent(meetingId)}`, {
       method: "DELETE",
     });
     if (!res.ok && res.status !== 204) await readJson(res);
     setMeetings((previous) => previous.filter((item) => item.meeting_id !== meetingId));
+    setActions((previous) => previous.filter((item) => item.meeting_id !== meetingId));
     if (meeting.trim() === meetingId) {
       setMeeting("");
       setTurns([]);
       setAnswer(undefined);
     }
     void loadRecentTasks(false);
+    void loadTags();
   }
 
   async function trackTask(task: RecentTask) {
@@ -857,7 +1139,26 @@ export function useWorkspace() {
     setMeeting,
     meetings,
     renameMeeting,
+    updateMeetingMeta,
     deleteMeeting,
+    archivedFilter,
+    setArchivedFilter,
+    starredOnly,
+    setStarredOnly,
+    tagFilter,
+    setTagFilter,
+    dateFrom,
+    setDateFrom,
+    dateTo,
+    setDateTo,
+    allTags,
+    actions,
+    loadingActions,
+    loadActions,
+    createAction,
+    updateAction,
+    deleteAction,
+    importActionsFromTask,
     recentTasks,
     loadingTasks,
     loadRecentTasks,
@@ -875,10 +1176,20 @@ export function useWorkspace() {
     setUploadMeeting,
     upload,
     recording,
+    recordingPaused,
+    recordingElapsed,
     recordingSince,
+    micLevel,
+    backupChunks,
+    syncingBackup,
+    togglePauseRecording,
+    retryBackupUpload,
+    discardBackup,
     startRecording,
     stopRecording: () => {
-      if (recorder.current?.state === "recording") recorder.current.stop();
+      if (recorder.current && (recorder.current.state === "recording" || recorder.current.state === "paused")) {
+        recorder.current.stop();
+      }
     },
     processing,
     progress,

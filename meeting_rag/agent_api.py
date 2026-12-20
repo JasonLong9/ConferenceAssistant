@@ -19,8 +19,9 @@ from pathlib import Path
 from threading import Lock
 from typing import Any, Callable, Dict, Optional
 
+from urllib.parse import quote
 from fastapi import FastAPI, HTTPException, UploadFile, File, Form, Header, Query, Request
-from fastapi.responses import HTMLResponse, StreamingResponse, RedirectResponse, FileResponse
+from fastapi.responses import HTMLResponse, Response, StreamingResponse, RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .processing import AUDIO, INDEX_LEASE, RECORDING_PART_MAX_BYTES, LeaseLost, TaskStore, keep_lease
@@ -44,6 +45,36 @@ class AgentAskRequest(BaseModel):
 
 class MeetingRenameRequest(BaseModel):
     meeting_name: str = Field(min_length=1, max_length=200)
+
+
+class MeetingMetaRequest(BaseModel):
+    archived: Optional[bool] = None
+    starred: Optional[bool] = None
+    tags: Optional[list[str]] = Field(default=None, max_length=12)
+
+
+class MinutesItemEdit(BaseModel):
+    text: str = Field(min_length=1, max_length=1000)
+    segments: list[int] = Field(default_factory=list, max_length=64)
+
+
+class MinutesEditRequest(BaseModel):
+    minutes: Dict[str, list[MinutesItemEdit]]
+
+
+class ActionCreateRequest(BaseModel):
+    meeting_id: str = Field(default="", max_length=200)
+    title: str = Field(min_length=1, max_length=500)
+    owner: str = Field(default="", max_length=120)
+    due_date: str = Field(default="", max_length=32)
+    status: str = Field(default="pending", max_length=16)
+
+
+class ActionUpdateRequest(BaseModel):
+    title: Optional[str] = Field(default=None, min_length=1, max_length=500)
+    owner: Optional[str] = Field(default=None, max_length=120)
+    due_date: Optional[str] = Field(default=None, max_length=32)
+    status: Optional[str] = Field(default=None, max_length=16)
 
 
 def _public_result(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -94,7 +125,7 @@ def _public_result(state: Dict[str, Any]) -> Dict[str, Any]:
 
 def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Callable[..., Any]] = None,
                      processing_store: Optional[TaskStore] = None, access_tokens=None,
-                     frontend_dir=None, auth=None, qa_history=None) -> FastAPI:
+                     frontend_dir=None, auth=None, qa_history=None, workspace_meta=None) -> FastAPI:
     """Create an app using already initialized production resources.
 
     ``service`` and ``client`` are injected so tests never load indexes or call
@@ -130,6 +161,16 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 mysql_dsn=mysql_dsn if isinstance(mysql_dsn, str) else None,
             )
     app.state.qa_history = qa_history
+    if workspace_meta is None and processing_store is not None:
+        from .workspace_meta import WorkspaceMetaStore
+        db_path = getattr(processing_store, "db_path", None)
+        mysql_dsn = getattr(processing_store, "mysql_dsn", None)
+        if isinstance(mysql_dsn, str) or isinstance(db_path, (str, Path)):
+            workspace_meta = WorkspaceMetaStore(
+                Path(db_path).parent / "workspace_meta.sqlite3" if isinstance(db_path, (str, Path)) else "workspace_meta.sqlite3",
+                mysql_dsn=mysql_dsn if isinstance(mysql_dsn, str) else None,
+            )
+    app.state.workspace_meta = workspace_meta
     app.state.index_loop = None
     minutes_locks = [Lock() for _ in range(32)]
     if frontend_dir is not None:
@@ -201,20 +242,106 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             return user
         return "token" if getattr(http.state, "allowed_meetings", None) is not None else "anonymous"
 
+    @app.get("/api/agent/meetings/tags")
+    async def list_meeting_tags():
+        if app.state.workspace_meta is None:
+            return {"tags": []}
+        return {"tags": await asyncio.to_thread(app.state.workspace_meta.all_tags)}
+
     @app.get("/api/agent/meetings/page")
     async def meeting_page(limit: int = Query(default=50, ge=1, le=100),
                            cursor: Optional[str] = Query(default=None, max_length=4096),
-                           q: Optional[str] = Query(default=None, max_length=200)):
+                           q: Optional[str] = Query(default=None, max_length=200),
+                           archived: Optional[bool] = Query(default=None),
+                           starred: Optional[bool] = Query(default=None),
+                           tag: Optional[str] = Query(default=None, max_length=40),
+                           date_from: Optional[str] = Query(default=None, max_length=16),
+                           date_to: Optional[str] = Query(default=None, max_length=16)):
         if not hasattr(service, "list_meetings"):
             raise HTTPException(status_code=503, detail="meeting pagination unavailable in this mode")
+        has_filters = any(v is not None and v != "" for v in (archived, starred, tag, date_from, date_to))
         try:
+            if has_filters:
+                # Walk ready pages so archive/star/tag/date filters work accurately across the library.
+                collected: list[dict[str, Any]] = []
+                next_cur = None
+                for _ in range(10):
+                    page = await asyncio.to_thread(
+                        service.list_meetings, limit=100, cursor=next_cur,
+                        **({"query": q.strip()} if q and q.strip() else {}),
+                    )
+                    collected.extend(page.get("meetings") or [])
+                    next_cur = page.get("next_cursor")
+                    if not next_cur:
+                        break
+                meta_map = (
+                    await asyncio.to_thread(
+                        app.state.workspace_meta.get_meta_map, [item["meeting_id"] for item in collected]
+                    )
+                    if app.state.workspace_meta is not None else {}
+                )
+                tag_key = (tag or "").strip().casefold()
+                filtered = []
+                for item in collected:
+                    meta = meta_map.get(item["meeting_id"], {"archived": False, "starred": False, "tags": []})
+                    enriched = {**item, "archived": meta["archived"], "starred": meta["starred"], "tags": meta["tags"]}
+                    if archived is not None and enriched["archived"] is not archived:
+                        continue
+                    if starred is not None and enriched["starred"] is not starred:
+                        continue
+                    if tag_key and not any(t.casefold() == tag_key for t in enriched["tags"]):
+                        continue
+                    day = str(enriched.get("updated_at") or "")[:10]
+                    if date_from and day and day < date_from:
+                        continue
+                    if date_to and day and day > date_to:
+                        continue
+                    filtered.append(enriched)
+                return {"meetings": filtered[:limit], "next_cursor": None}
+
             if q is not None and q.strip():
-                return await asyncio.to_thread(service.list_meetings, limit=limit, cursor=cursor, query=q.strip())
-            return await asyncio.to_thread(service.list_meetings, limit=limit, cursor=cursor)
+                result = await asyncio.to_thread(service.list_meetings, limit=limit, cursor=cursor, query=q.strip())
+            else:
+                result = await asyncio.to_thread(service.list_meetings, limit=limit, cursor=cursor)
+            items = result.get("meetings") or []
+            if app.state.workspace_meta is not None and items:
+                meta_map = await asyncio.to_thread(
+                    app.state.workspace_meta.get_meta_map, [item["meeting_id"] for item in items]
+                )
+                result = {
+                    **result,
+                    "meetings": [
+                        {
+                            **item,
+                            "archived": meta_map.get(item["meeting_id"], {}).get("archived", False),
+                            "starred": meta_map.get(item["meeting_id"], {}).get("starred", False),
+                            "tags": meta_map.get(item["meeting_id"], {}).get("tags", []),
+                        }
+                        for item in items
+                    ],
+                }
+            return result
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         except Exception:
             raise HTTPException(status_code=503, detail="meeting metadata unavailable")
+
+    @app.patch("/api/agent/meetings/{meeting_id}/meta")
+    async def update_meeting_meta(meeting_id: str, body: MeetingMetaRequest):
+        if app.state.workspace_meta is None:
+            raise HTTPException(status_code=503, detail="meeting metadata store unavailable")
+        row = await asyncio.to_thread(
+            lambda: service.db.execute("SELECT 1 FROM meetings WHERE meeting_id=?", (meeting_id,)).fetchone()
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="meeting not found")
+        return await asyncio.to_thread(
+            app.state.workspace_meta.update_meta,
+            meeting_id,
+            archived=body.archived,
+            starred=body.starred,
+            tags=body.tags,
+        )
 
     @app.patch("/api/agent/meetings/{meeting_id}")
     async def rename_meeting(meeting_id: str, body: MeetingRenameRequest):
@@ -244,6 +371,78 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 await asyncio.to_thread(app.state.qa_history.delete_meeting, meeting_id)
             except Exception as exc:
                 logger.warning("Failed to clear QA history for deleted meeting (%s)", type(exc).__name__)
+        if app.state.workspace_meta is not None:
+            try:
+                await asyncio.to_thread(app.state.workspace_meta.delete_meeting_data, meeting_id)
+            except Exception as exc:
+                logger.warning("Failed to clear meeting metadata (%s)", type(exc).__name__)
+
+    def meta_or_503():
+        if app.state.workspace_meta is None:
+            raise HTTPException(status_code=503, detail="action center store unavailable")
+        return app.state.workspace_meta
+
+    @app.get("/api/actions")
+    async def list_actions(
+        status: Optional[str] = Query(default=None),
+        owner: Optional[str] = Query(default=None, max_length=120),
+        meeting_id: Optional[str] = Query(default=None, max_length=200),
+        q: Optional[str] = Query(default=None, max_length=200),
+        limit: int = Query(default=200, ge=1, le=500),
+    ):
+        try:
+            items = await asyncio.to_thread(
+                meta_or_503().list_actions,
+                status=status, owner=owner, meeting_id=meeting_id, query=q, limit=limit,
+            )
+            return {"items": items}
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @app.post("/api/actions")
+    async def create_action(body: ActionCreateRequest):
+        try:
+            return await asyncio.to_thread(
+                meta_or_503().create_action,
+                body.meeting_id, body.title,
+                owner=body.owner, due_date=body.due_date, status=body.status,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @app.post("/api/actions/import/{task_id}")
+    async def import_actions_from_task(task_id: str):
+        store = store_or_503()
+        task = await asyncio.to_thread(store.get_task, task_id)
+        if not task or task["status"] != "succeeded":
+            raise HTTPException(status_code=404, detail="meeting not ready")
+        path = result_file(task)
+        if path is None:
+            raise HTTPException(status_code=404, detail="result unavailable")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        todos = (payload.get("minutes") or {}).get("待办") or []
+        return await asyncio.to_thread(
+            meta_or_503().import_from_minutes, payload.get("meeting_id") or task["meeting_id"], todos
+        )
+
+    @app.patch("/api/actions/{item_id}")
+    async def update_action(item_id: str, body: ActionUpdateRequest):
+        try:
+            updated = await asyncio.to_thread(
+                meta_or_503().update_action,
+                item_id, title=body.title, owner=body.owner, due_date=body.due_date, status=body.status,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+        if updated is None:
+            raise HTTPException(status_code=404, detail="action item not found")
+        return updated
+
+    @app.delete("/api/actions/{item_id}", status_code=204)
+    async def delete_action(item_id: str):
+        deleted = await asyncio.to_thread(meta_or_503().delete_action, item_id)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="action item not found")
 
     @app.get("/api/agent/history")
     async def get_history(http: Request,
@@ -722,6 +921,97 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                     finally:
                         temp.unlink(missing_ok=True)
         return {key: payload.get(key) for key in ("summary_kind", "summary", "minutes", "summary_sources", "minutes_coverage")}
+
+    @app.put("/api/process/tasks/{task_id}/minutes")
+    def edit_minutes(task_id: str, body: MinutesEditRequest):
+        from .minutes import SECTIONS, format_notes
+        store = store_or_503()
+        task = store.get_task(task_id)
+        if not task or task["status"] != "succeeded":
+            raise HTTPException(status_code=404, detail="meeting not ready")
+        path = result_file(task)
+        if path is None:
+            raise HTTPException(status_code=404, detail="result unavailable")
+        with minutes_locks[hash(path) % len(minutes_locks)]:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            max_index = len(payload.get("segments") or [])
+            sections: Dict[str, list[dict[str, Any]]] = {}
+            for name in SECTIONS:
+                rows = []
+                for item in body.minutes.get(name, []):
+                    text = item.text.strip()
+                    if not text:
+                        continue
+                    refs = sorted({i for i in item.segments if 0 <= i < max_index})
+                    rows.append({"text": text, "segments": refs})
+                sections[name] = rows
+            payload.update(
+                format_notes(
+                    sections, payload.get("segments") or [], "ai",
+                    coverage={"batches": 1, "incomplete": [], "edited": True},
+                )
+            )
+            temp = path.with_suffix(f".{uuid.uuid4()}.tmp")
+            try:
+                temp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                temp.replace(path)
+            finally:
+                temp.unlink(missing_ok=True)
+        return {key: payload.get(key) for key in ("summary_kind", "summary", "minutes", "summary_sources", "minutes_coverage")}
+
+    @app.get("/api/process/tasks/{task_id}/export")
+    async def export_meeting(
+        task_id: str,
+        format: str = Query(default="docx"),
+        include_transcript: bool = Query(default=False),
+    ):
+        from .exporters import export_docx, export_pdf
+        fmt = format.strip().lower()
+        if fmt not in {"docx", "pdf"}:
+            raise HTTPException(status_code=422, detail="format must be docx or pdf")
+        store = store_or_503()
+        task = await asyncio.to_thread(store.get_task, task_id)
+        if not task or task["status"] != "succeeded":
+            raise HTTPException(status_code=404, detail="meeting not ready")
+        path = result_file(task)
+        if path is None:
+            raise HTTPException(status_code=404, detail="result unavailable")
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        meeting_id = payload.get("meeting_id") or task["meeting_id"]
+        meeting_name = meeting_id
+        try:
+            row = await asyncio.to_thread(
+                lambda: service.db.execute("SELECT meeting_name FROM meetings WHERE meeting_id=?", (meeting_id,)).fetchone()
+            )
+            if row is not None:
+                meeting_name = row["meeting_name"] if isinstance(row, dict) else row[0]
+        except Exception:
+            pass
+        try:
+            if fmt == "docx":
+                data = await asyncio.to_thread(
+                    export_docx, meeting_name, payload,
+                    created_at=task.get("created_at"), include_transcript=include_transcript,
+                )
+                media_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            else:
+                data = await asyncio.to_thread(
+                    export_pdf, meeting_name, payload,
+                    created_at=task.get("created_at"), include_transcript=include_transcript,
+                )
+                media_type = "application/pdf"
+        except RuntimeError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        safe_name = re.sub(r'[\\/:*?"<>|]+', "_", meeting_name).strip() or "meeting"
+        encoded = quote(f"{safe_name}.{fmt}")
+        return Response(
+            content=data,
+            media_type=media_type,
+            headers={
+                "Content-Disposition": f"attachment; filename=\"meeting.{fmt}\"; filename*=UTF-8''{encoded}",
+                "Cache-Control": "private, no-store",
+            },
+        )
 
     @app.post("/api/process/tasks/{task_id}/index/retry")
     def retry_index(task_id: str):

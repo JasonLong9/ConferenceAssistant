@@ -1,0 +1,366 @@
+"""Additive per-meeting metadata (archive/star/tags) and centralized action items."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Optional
+
+from .mysql_tasks import MySQLTaskConnection
+
+SQLITE_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS meeting_meta (
+        meeting_id TEXT PRIMARY KEY,
+        archived INTEGER NOT NULL DEFAULT 0,
+        starred INTEGER NOT NULL DEFAULT 0,
+        tags_json TEXT NOT NULL DEFAULT '[]',
+        updated_at REAL NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS action_items (
+        item_id TEXT PRIMARY KEY,
+        meeting_id TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL,
+        owner TEXT NOT NULL DEFAULT '',
+        due_date TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'pending',
+        source_segments_json TEXT NOT NULL DEFAULT '[]',
+        created_at REAL NOT NULL,
+        updated_at REAL NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS action_items_status ON action_items (status, due_date, created_at DESC)",
+    "CREATE INDEX IF NOT EXISTS action_items_meeting ON action_items (meeting_id, created_at DESC)",
+)
+
+MYSQL_SCHEMA = (
+    """CREATE TABLE IF NOT EXISTS meeting_meta (
+        meeting_id VARCHAR(200) PRIMARY KEY,
+        archived TINYINT(1) NOT NULL DEFAULT 0,
+        starred TINYINT(1) NOT NULL DEFAULT 0,
+        tags_json TEXT NOT NULL,
+        updated_at DOUBLE NOT NULL
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    """CREATE TABLE IF NOT EXISTS action_items (
+        item_id VARCHAR(64) PRIMARY KEY,
+        meeting_id VARCHAR(200) NOT NULL DEFAULT '',
+        title TEXT NOT NULL,
+        owner VARCHAR(120) NOT NULL DEFAULT '',
+        due_date VARCHAR(32) NOT NULL DEFAULT '',
+        status VARCHAR(16) NOT NULL DEFAULT 'pending',
+        source_segments_json TEXT NOT NULL,
+        created_at DOUBLE NOT NULL,
+        updated_at DOUBLE NOT NULL,
+        INDEX action_items_status (status, due_date, created_at DESC),
+        INDEX action_items_meeting (meeting_id, created_at DESC)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+)
+
+ACTION_STATES = {"pending", "in_progress", "done"}
+_OWNER_PREFIX = re.compile(
+    r"^(?:请|由)?([\u4e00-\u9fffA-Za-z0-9]{1,12}?(?:委员会|办公室|部门|小组|团队|中心|部|局|处|组|经理|主管))"
+)
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+class _ClosingSQLite(sqlite3.Connection):
+    def __exit__(self, exc_type, exc, tb):
+        try:
+            return super().__exit__(exc_type, exc, tb)
+        finally:
+            self.close()
+
+
+def _normalize_tags(tags: list[str]) -> list[str]:
+    result, seen = [], set()
+    for raw in tags:
+        if not isinstance(raw, str):
+            continue
+        cleaned = raw.strip()[:24]
+        if not cleaned or cleaned.casefold() in seen:
+            continue
+        seen.add(cleaned.casefold())
+        result.append(cleaned)
+        if len(result) >= 12:
+            break
+    return result
+
+
+def _parse_json_list(raw: Any) -> list[Any]:
+    if not raw:
+        return []
+    try:
+        value = json.loads(raw)
+        return value if isinstance(value, list) else []
+    except (TypeError, ValueError):
+        return []
+
+
+def _guess_owner(text: str) -> str:
+    match = _OWNER_PREFIX.match((text or "").strip())
+    return match.group(1) if match else ""
+
+
+def _validate_due_date(value: Optional[str]) -> str:
+    cleaned = (value or "").strip()
+    if cleaned and not _DATE_RE.fullmatch(cleaned):
+        raise ValueError("due_date must be YYYY-MM-DD or empty")
+    return cleaned
+
+
+class WorkspaceMetaStore:
+    """Stores meeting archive/star/tags and centralized action items."""
+
+    def __init__(self, db_path: str | Path, *, mysql_dsn: Optional[str] = None):
+        self.db_path = Path(db_path)
+        self.mysql_dsn = mysql_dsn
+        if not mysql_dsn:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        with self._connect() as db:
+            for sql in MYSQL_SCHEMA if mysql_dsn else SQLITE_SCHEMA:
+                db.execute(sql)
+
+    def _connect(self):
+        if self.mysql_dsn:
+            return MySQLTaskConnection(self.mysql_dsn)
+        conn = sqlite3.connect(str(self.db_path), timeout=30, factory=_ClosingSQLite)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def get_meta(self, meeting_id: str) -> dict[str, Any]:
+        return self.get_meta_map([meeting_id]).get(
+            meeting_id, {"meeting_id": meeting_id, "archived": False, "starred": False, "tags": []}
+        )
+
+    def get_meta_map(self, meeting_ids: list[str]) -> dict[str, dict[str, Any]]:
+        ids = [mid for mid in dict.fromkeys(meeting_ids) if mid]
+        if not ids:
+            return {}
+        placeholders = ",".join("?" for _ in ids)
+        with self._connect() as db:
+            rows = db.execute(
+                f"SELECT meeting_id, archived, starred, tags_json FROM meeting_meta WHERE meeting_id IN ({placeholders})",
+                tuple(ids),
+            ).fetchall()
+        result: dict[str, dict[str, Any]] = {}
+        for row in rows:
+            result[row["meeting_id"]] = {
+                "meeting_id": row["meeting_id"],
+                "archived": bool(row["archived"]),
+                "starred": bool(row["starred"]),
+                "tags": [str(t) for t in _parse_json_list(row["tags_json"])],
+            }
+        return result
+
+    def update_meta(
+        self,
+        meeting_id: str,
+        *,
+        archived: Optional[bool] = None,
+        starred: Optional[bool] = None,
+        tags: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        current = self.get_meta(meeting_id)
+        new_archived = current["archived"] if archived is None else bool(archived)
+        new_starred = current["starred"] if starred is None else bool(starred)
+        new_tags = current["tags"] if tags is None else _normalize_tags(tags)
+        tags_json = json.dumps(new_tags, ensure_ascii=False)
+        now = time.time()
+        with self._connect() as db:
+            if self.mysql_dsn:
+                db.execute(
+                    """INSERT INTO meeting_meta (meeting_id, archived, starred, tags_json, updated_at)
+                       VALUES (?,?,?,?,?)
+                       ON DUPLICATE KEY UPDATE archived=VALUES(archived), starred=VALUES(starred),
+                         tags_json=VALUES(tags_json), updated_at=VALUES(updated_at)""",
+                    (meeting_id, int(new_archived), int(new_starred), tags_json, now),
+                )
+            else:
+                db.execute(
+                    """INSERT INTO meeting_meta (meeting_id, archived, starred, tags_json, updated_at)
+                       VALUES (?,?,?,?,?)
+                       ON CONFLICT(meeting_id) DO UPDATE SET archived=excluded.archived,
+                         starred=excluded.starred, tags_json=excluded.tags_json, updated_at=excluded.updated_at""",
+                    (meeting_id, int(new_archived), int(new_starred), tags_json, now),
+                )
+        return {
+            "meeting_id": meeting_id,
+            "archived": new_archived,
+            "starred": new_starred,
+            "tags": new_tags,
+        }
+
+    def all_tags(self) -> list[str]:
+        with self._connect() as db:
+            rows = db.execute("SELECT tags_json FROM meeting_meta WHERE archived=0").fetchall()
+            all_rows = db.execute("SELECT tags_json FROM meeting_meta").fetchall() if not rows else rows
+        tags = set()
+        for row in all_rows:
+            for item in _parse_json_list(row["tags_json"]):
+                if isinstance(item, str) and item.strip():
+                    tags.add(item.strip())
+        return sorted(tags)
+
+    def delete_meeting_data(self, meeting_id: str) -> None:
+        with self._connect() as db:
+            db.execute("DELETE FROM meeting_meta WHERE meeting_id=?", (meeting_id,))
+            db.execute("DELETE FROM action_items WHERE meeting_id=?", (meeting_id,))
+
+    @staticmethod
+    def _serialize_action(row: Any) -> dict[str, Any]:
+        return {
+            "item_id": row["item_id"],
+            "meeting_id": row["meeting_id"],
+            "title": row["title"],
+            "owner": row["owner"],
+            "due_date": row["due_date"],
+            "status": row["status"],
+            "source_segments": [i for i in _parse_json_list(row["source_segments_json"]) if isinstance(i, int)],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+
+    def list_actions(
+        self,
+        *,
+        status: Optional[str] = None,
+        owner: Optional[str] = None,
+        meeting_id: Optional[str] = None,
+        query: Optional[str] = None,
+        limit: int = 200,
+    ) -> list[dict[str, Any]]:
+        if status is not None and status not in ACTION_STATES:
+            raise ValueError("invalid action status")
+        limit = max(1, min(int(limit), 500))
+        clauses, params = [], []
+        if status is not None:
+            clauses.append("status=?")
+            params.append(status)
+        if meeting_id is not None:
+            clauses.append("meeting_id=?")
+            params.append(meeting_id.strip())
+        if owner is not None and owner.strip():
+            pattern = f"%{owner.strip().casefold()}%"
+            clauses.append("LOWER(owner) LIKE ?")
+            params.append(pattern)
+        if query is not None and query.strip():
+            pattern = f"%{query.strip().casefold()}%"
+            clauses.append("(LOWER(title) LIKE ? OR LOWER(owner) LIKE ? OR LOWER(meeting_id) LIKE ?)")
+            params.extend((pattern, pattern, pattern))
+        where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
+        sql = (
+            "SELECT item_id, meeting_id, title, owner, due_date, status, source_segments_json, created_at, updated_at "
+            f"FROM action_items{where} ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END, "
+            "CASE WHEN due_date='' THEN 1 ELSE 0 END, due_date ASC, updated_at DESC LIMIT ?"
+        )
+        params.append(limit)
+        with self._connect() as db:
+            rows = db.execute(sql, tuple(params)).fetchall()
+        return [self._serialize_action(row) for row in rows]
+
+    def create_action(
+        self,
+        meeting_id: str,
+        title: str,
+        *,
+        owner: str = "",
+        due_date: str = "",
+        status: str = "pending",
+        source_segments: Optional[list[int]] = None,
+    ) -> dict[str, Any]:
+        cleaned_title = (title or "").strip()
+        if not cleaned_title or len(cleaned_title) > 500:
+            raise ValueError("title must be between 1 and 500 characters")
+        if status not in ACTION_STATES:
+            raise ValueError("invalid action status")
+        cleaned_due = _validate_due_date(due_date)
+        cleaned_owner = (owner or "").strip()[:120]
+        cleaned_meeting = (meeting_id or "").strip()[:200]
+        refs = sorted({i for i in (source_segments or []) if type(i) is int and i >= 0})
+        item_id = str(uuid.uuid4())
+        now = time.time()
+        with self._connect() as db:
+            db.execute(
+                """INSERT INTO action_items
+                   (item_id, meeting_id, title, owner, due_date, status, source_segments_json, created_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                (item_id, cleaned_meeting, cleaned_title, cleaned_owner, cleaned_due, status,
+                 json.dumps(refs), now, now),
+            )
+        return {
+            "item_id": item_id,
+            "meeting_id": cleaned_meeting,
+            "title": cleaned_title,
+            "owner": cleaned_owner,
+            "due_date": cleaned_due,
+            "status": status,
+            "source_segments": refs,
+            "created_at": now,
+            "updated_at": now,
+        }
+
+    def update_action(
+        self,
+        item_id: str,
+        *,
+        title: Optional[str] = None,
+        owner: Optional[str] = None,
+        due_date: Optional[str] = None,
+        status: Optional[str] = None,
+    ) -> Optional[dict[str, Any]]:
+        with self._connect() as db:
+            row = db.execute(
+                """SELECT item_id, meeting_id, title, owner, due_date, status, source_segments_json, created_at, updated_at
+                   FROM action_items WHERE item_id=?""",
+                (item_id,),
+            ).fetchone()
+            if not row:
+                return None
+            new_title = row["title"] if title is None else title.strip()
+            if not new_title or len(new_title) > 500:
+                raise ValueError("title must be between 1 and 500 characters")
+            new_owner = row["owner"] if owner is None else owner.strip()[:120]
+            new_due = row["due_date"] if due_date is None else _validate_due_date(due_date)
+            new_status = row["status"] if status is None else status
+            if new_status not in ACTION_STATES:
+                raise ValueError("invalid action status")
+            now = time.time()
+            db.execute(
+                """UPDATE action_items SET title=?, owner=?, due_date=?, status=?, updated_at=?
+                   WHERE item_id=?""",
+                (new_title, new_owner, new_due, new_status, now, item_id),
+            )
+            updated = db.execute(
+                """SELECT item_id, meeting_id, title, owner, due_date, status, source_segments_json, created_at, updated_at
+                   FROM action_items WHERE item_id=?""",
+                (item_id,),
+            ).fetchone()
+        return self._serialize_action(updated) if updated else None
+
+    def delete_action(self, item_id: str) -> bool:
+        with self._connect() as db:
+            result = db.execute("DELETE FROM action_items WHERE item_id=?", (item_id,))
+            return result.rowcount > 0
+
+    def import_from_minutes(self, meeting_id: str, todo_rows: list[dict[str, Any]]) -> dict[str, Any]:
+        existing = self.list_actions(meeting_id=meeting_id, limit=500)
+        seen = {re.sub(r"\s+", "", row["title"]).casefold() for row in existing}
+        added, skipped = [], 0
+        for todo in todo_rows:
+            text = str(todo.get("text") or "").strip()
+            if not text:
+                continue
+            key = re.sub(r"\s+", "", text).casefold()
+            if key in seen:
+                skipped += 1
+                continue
+            seen.add(key)
+            added.append(self.create_action(
+                meeting_id,
+                text[:500],
+                owner=_guess_owner(text),
+                source_segments=todo.get("segments") if isinstance(todo.get("segments"), list) else [],
+            ))
+        return {"added": len(added), "skipped": skipped, "items": added}

@@ -197,16 +197,22 @@ export function TaskStatus({ w }: { w: Workspace }) {
   );
 }
 
-function Timer({ since }: { since: number }) {
-  const [seconds, setSeconds] = useState(() => (Date.now() - since) / 1000);
+function Timer({ since, elapsed, paused }: { since: number; elapsed: number; paused: boolean }) {
+  const [seconds, setSeconds] = useState(() => (paused ? elapsed : elapsed + (Date.now() - since) / 1000));
   useEffect(() => {
-    const id = window.setInterval(() => setSeconds((Date.now() - since) / 1000), 500);
+    if (paused) {
+      setSeconds(elapsed);
+      return;
+    }
+    setSeconds(elapsed + (Date.now() - since) / 1000);
+    const id = window.setInterval(() => setSeconds(elapsed + (Date.now() - since) / 1000), 500);
     return () => window.clearInterval(id);
-  }, [since]);
+  }, [since, elapsed, paused]);
   return (
-    <div className="timer">
+    <div className={paused ? "timer paused" : "timer"}>
       <i />
       {clock(seconds)}
+      {paused && <small className="pause-tag">已暂停</small>}
     </div>
   );
 }
@@ -272,11 +278,42 @@ export function Capture({
         </label>
         {!submitted && <small className="notice">同名资料会更新原会议。处理时会将文字发送至配置的 AI 服务生成纪要。</small>}
         {sameName && <Alert showIcon type="warning" message="会议库已有同名会议。要保留两场会议，请修改名称。" />}
+        {w.backupChunks.length > 0 && !w.recording && (
+          <Alert
+            showIcon
+            type="warning"
+            message={`检测到 ${w.backupChunks.length} 个未上传的本机录音分片`}
+            description="网络恢复后可直接补传，避免丢失录音。"
+            action={
+              <div className="backup-actions">
+                <Button size="small" type="primary" loading={w.syncingBackup} onClick={() => void w.retryBackupUpload()}>
+                  补传备份
+                </Button>
+                <Button size="small" disabled={w.syncingBackup} onClick={() => void w.discardBackup()}>
+                  丢弃
+                </Button>
+              </div>
+            }
+          />
+        )}
         {fileError && !audio && <Alert type="error" showIcon message={fileError} />}
         {submitted && !w.recording ? null : audio ? (
           <div className="record-box">
-            {w.recording ? <Timer since={w.recordingSince} /> : <AudioOutlined />}
-            {w.recording ? "关闭窗口后继续录音，结束录音后自动提交。" : "使用当前设备的麦克风录音"}
+            {w.recording ? (
+              <>
+                <Timer since={w.recordingSince} elapsed={w.recordingElapsed} paused={w.recordingPaused} />
+                <div className="mic-meter" aria-label="麦克风音量">
+                  <div style={{ width: `${w.recordingPaused ? 0 : w.micLevel}%` }} />
+                </div>
+              </>
+            ) : (
+              <AudioOutlined />
+            )}
+            {w.recording
+              ? w.recordingPaused
+                ? "录音已暂停，点击“继续录音”恢复采集。"
+                : "关闭窗口后继续录音，分片自动备份到本机。"
+              : "使用当前设备的麦克风录音（支持暂停与断网保护）"}
           </div>
         ) : (
           <div
@@ -323,9 +360,14 @@ export function Capture({
         )}
         {(!submitted || w.recording) &&
           (w.recording ? (
-            <Button danger type="primary" onClick={w.stopRecording}>
-              结束录音
-            </Button>
+            <div className="record-controls">
+              <Button onClick={w.togglePauseRecording}>
+                {w.recordingPaused ? "继续录音" : "暂停录音"}
+              </Button>
+              <Button danger type="primary" onClick={w.stopRecording}>
+                结束并处理
+              </Button>
+            </div>
           ) : (
             <Button
               type="primary"

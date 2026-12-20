@@ -1,13 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Input, Spin, Popconfirm } from "antd";
+import { Alert, Button, Dropdown, Input, Spin, Popconfirm, Select, message } from "antd";
 import {
   AudioOutlined,
+  CheckSquareOutlined,
   DeleteOutlined,
+  DownloadOutlined,
   EditOutlined,
   FileTextOutlined,
+  FolderOutlined,
   MessageOutlined,
   PlayCircleOutlined,
+  PlusOutlined,
   SearchOutlined,
+  StarFilled,
+  StarOutlined,
 } from "@ant-design/icons";
 import { Spark } from "./Artwork";
 import { clock, readable, titleOf, transcriptLines, voice } from "./display";
@@ -37,11 +43,18 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
 }) {
   const [result, setResult] = useState<Result>();
   const [task, setTask] = useState<Task>();
+  const [versions, setVersions] = useState<Task[]>([]);
+  const [selectedTaskId, setSelectedTaskId] = useState<string>("");
   const [missing, setMissing] = useState("");
   const [url, setUrl] = useState("");
   const [mediaError, setMediaError] = useState(false);
   const [filter, setFilter] = useState("");
   const [creating, setCreating] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [editingMinutes, setEditingMinutes] = useState(false);
+  const [draftMinutes, setDraftMinutes] = useState<Record<string, Note[]>>({});
+  const [savingMinutes, setSavingMinutes] = useState(false);
   const [notice, setNotice] = useState("");
   const [showAllHighlights, setShowAllHighlights] = useState(false);
   const [section, setSection] = useState("");
@@ -73,22 +86,106 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
   const player = useRef<HTMLAudioElement>(null);
   const rows = useRef<(HTMLButtonElement | null)[]>([]);
   const name = titleOf(w.meetings.find((m) => m.meeting_id === id)?.meeting_name || id);
+  const currentMeeting = w.meetings.find((m) => m.meeting_id === id);
   const request = w.request;
+
+  function beginEditMinutes() {
+    const base = result?.minutes || {};
+    setDraftMinutes({
+      要点: (base["要点"] || []).map((row) => ({ ...row, segments: [...(row.segments || [])] })),
+      决定: (base["决定"] || []).map((row) => ({ ...row, segments: [...(row.segments || [])] })),
+      待办: (base["待办"] || []).map((row) => ({ ...row, segments: [...(row.segments || [])] })),
+    });
+    setEditingMinutes(true);
+  }
+
+  async function saveEditedMinutes() {
+    if (!task || savingMinutes) return;
+    setSavingMinutes(true);
+    setNotice("");
+    try {
+      const r = await request("/api/process/tasks/" + encodeURIComponent(task.task_id) + "/minutes", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ minutes: draftMinutes }),
+      });
+      if (!r.ok) throw Error();
+      const updated = await r.json();
+      setResult((old) => (old ? { ...old, ...updated } : old));
+      setEditingMinutes(false);
+      void message.success("纪要修改已保存");
+    } catch {
+      void message.error("保存纪要失败，请重试");
+    } finally {
+      setSavingMinutes(false);
+    }
+  }
+
+  async function exportFile(format: "docx" | "pdf", includeTranscript: boolean) {
+    if (!task || exporting) return;
+    setExporting(true);
+    try {
+      const params = new URLSearchParams({ format, include_transcript: includeTranscript ? "true" : "false" });
+      const res = await request(`/api/process/tasks/${encodeURIComponent(task.task_id)}/export?${params}`);
+      if (!res.ok) throw Error(res.status === 503 ? "当前环境未检测到 PDF 导出浏览器" : "导出失败");
+      const blob = await res.blob();
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = `${name}.${format}`;
+      a.click();
+      URL.revokeObjectURL(href);
+      void message.success(`已导出 ${format.toUpperCase()} 文件`);
+    } catch (e) {
+      void message.error(e instanceof Error ? e.message : "导出失败");
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  async function importTodos() {
+    if (!task || importing) return;
+    setImporting(true);
+    try {
+      const res = await w.importActionsFromTask(task.task_id);
+      void message.success(res.added ? `已导入 ${res.added} 条待办（跳过 ${res.skipped} 条重复）` : "没有新增待办可导入");
+    } catch {
+      void message.error("导入待办失败，请重试");
+    } finally {
+      setImporting(false);
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
     let blobUrl = "";
     async function read() {
+      setMissing("");
+      setMediaError(false);
+      setEditingMinutes(false);
+      let list: Task[] = [];
+      try {
+        const params = new URLSearchParams({ meeting_id: id, status: "succeeded", limit: "20" });
+        const page = await request("/api/process/tasks?" + params, { signal });
+        if (page.ok) list = (await page.json()).tasks || [];
+      } catch {
+        // Non-fatal; fallback below.
+      }
+      if (!signal.aborted) setVersions(list);
       let latest: Task | undefined;
-      if (audioLocation) {
+      if (selectedTaskId) {
+        latest = list.find((item) => item.task_id === selectedTaskId);
+        if (!latest) {
+          const response = await request("/api/process/tasks/" + encodeURIComponent(selectedTaskId), { signal });
+          if (response.ok) latest = await response.json();
+        }
+      } else if (audioLocation) {
         const response = await request("/api/process/tasks/" + encodeURIComponent(audioLocation.taskId), { signal });
         if (!response.ok) throw Error();
         latest = await response.json();
       } else {
-        const params = new URLSearchParams({ meeting_id: id, status: "succeeded", limit: "1" });
-        const page = await request("/api/process/tasks?" + params, { signal });
-        if (!page.ok) throw Error();
-        [latest] = (await page.json()).tasks;
+        latest = list[0];
       }
       if (!latest) {
         setMissing("这场会议未保留处理记录，仍可通过问答查询资料。");
@@ -102,6 +199,7 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
       if (signal.aborted) return;
       setTask(latest);
       setResult(data);
+      setUrl("");
       if (data.has_audio) {
         try {
           const media = await request(base + "/audio", { signal });
@@ -123,7 +221,7 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
       controller.abort();
       if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [id, request, audioLocation]);
+  }, [id, request, audioLocation, selectedTaskId]);
 
   const segments = result?.segments || [];
   const lines = useMemo(() => transcriptLines((result?.segments || []).map((row) => row.text))
@@ -217,6 +315,50 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
           </p>
         </div>
         <div className="detail-actions">
+          {!w.scoped && (
+            <Button
+              icon={currentMeeting?.starred ? <StarFilled style={{ color: "#e6a23c" }} /> : <StarOutlined />}
+              onClick={() => void w.updateMeetingMeta(id, { starred: !currentMeeting?.starred })}
+            >
+              {currentMeeting?.starred ? "已收藏" : "收藏"}
+            </Button>
+          )}
+          {!w.scoped && (
+            <Button
+              icon={<FolderOutlined />}
+              onClick={() => void w.updateMeetingMeta(id, { archived: !currentMeeting?.archived })}
+            >
+              {currentMeeting?.archived ? "取消归档" : "归档"}
+            </Button>
+          )}
+          {versions.length > 1 && (
+            <Select
+              aria-label="切换历史版本"
+              className="version-select"
+              value={task?.task_id || versions[0]?.task_id}
+              onChange={(val) => setSelectedTaskId(val === versions[0]?.task_id ? "" : val)}
+              options={versions.map((v, idx) => ({
+                value: v.task_id,
+                label: `第 ${versions.length - idx} 版${idx === 0 ? "（最新）" : ""} · ${new Date(v.created_at * 1000).toLocaleDateString("zh-CN")}`,
+              }))}
+            />
+          )}
+          {task && (
+            <Dropdown
+              menu={{
+                items: [
+                  { key: "docx", label: "导出 Word（纪要）", onClick: () => void exportFile("docx", false) },
+                  { key: "docx-full", label: "导出 Word（含原文）", onClick: () => void exportFile("docx", true) },
+                  { key: "pdf", label: "导出 PDF（纪要）", onClick: () => void exportFile("pdf", false) },
+                  { key: "pdf-full", label: "导出 PDF（含原文）", onClick: () => void exportFile("pdf", true) },
+                ],
+              }}
+            >
+              <Button icon={<DownloadOutlined />} loading={exporting}>
+                导出
+              </Button>
+            </Dropdown>
+          )}
           {onRename && !w.scoped && (
             <Button
               icon={<EditOutlined />}
@@ -228,7 +370,7 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
           {onDelete && !w.scoped && (
             <Popconfirm
               title="确定删除这场会议吗？"
-              description="将移除会议索引和相关问答记录。"
+              description="将移除会议索引、关联待办和问答记录。"
               okText="删除"
               cancelText="取消"
               okButtonProps={{ danger: true }}
@@ -244,6 +386,18 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
           </Button>
         </div>
       </section>
+      {versions.length > 1 && task && task.task_id !== versions[0]?.task_id && (
+        <Alert
+          type="warning"
+          showIcon
+          message="当前正在查看历史版本"
+          action={
+            <Button size="small" onClick={() => setSelectedTaskId("")}>
+              回到最新版
+            </Button>
+          }
+        />
+      )}
       {missing ? (
         <Alert type="info" showIcon message={missing} />
       ) : !result ? (
@@ -260,11 +414,82 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
                 </span>
                 {result.summary_kind === "highlights" ? "会议摘录" : "会议纪要"}
               </h2>
-              <button className="link mobile-jump" onClick={() => transcript.current?.scrollIntoView()}>
-                {result.has_audio ? "听录音 · 查原文" : "查原文"}
-              </button>
+              <div className="head-tools">
+                {!w.scoped && task && result.minutes && !editingMinutes && (
+                  <button className="link" onClick={beginEditMinutes}>
+                    <EditOutlined /> 编辑纪要
+                  </button>
+                )}
+                {!w.scoped && task && (result.minutes?.["待办"]?.length || 0) > 0 && !editingMinutes && (
+                  <button className="link" disabled={importing} onClick={() => void importTodos()}>
+                    <CheckSquareOutlined /> 导入待办中心
+                  </button>
+                )}
+                <button className="link mobile-jump" onClick={() => transcript.current?.scrollIntoView()}>
+                  {result.has_audio ? "听录音 · 查原文" : "查原文"}
+                </button>
+              </div>
             </div>
-            {result.minutes ? (
+            {editingMinutes ? (
+              <div className="minutes-editor">
+                {(["要点", "决定", "待办"] as const).map((key) => (
+                  <div key={key} className="editor-section">
+                    <div className="editor-section-head">
+                      <h3>{sectionTitle(key)}</h3>
+                      <Button
+                        size="small"
+                        icon={<PlusOutlined />}
+                        onClick={() =>
+                          setDraftMinutes((old) => ({
+                            ...old,
+                            [key]: [...(old[key] || []), { text: "", segments: [] }],
+                          }))
+                        }
+                      >
+                        添加
+                      </Button>
+                    </div>
+                    {(draftMinutes[key] || []).map((row, idx) => (
+                      <div key={idx} className="editor-row">
+                        <Input.TextArea
+                          autoSize={{ minRows: 1, maxRows: 4 }}
+                          maxLength={1000}
+                          value={row.text}
+                          onChange={(e) =>
+                            setDraftMinutes((old) => ({
+                              ...old,
+                              [key]: (old[key] || []).map((item, i) =>
+                                i === idx ? { ...item, text: e.target.value } : item,
+                              ),
+                            }))
+                          }
+                        />
+                        <button
+                          className="icon-act danger"
+                          aria-label="删除条目"
+                          onClick={() =>
+                            setDraftMinutes((old) => ({
+                              ...old,
+                              [key]: (old[key] || []).filter((_, i) => i !== idx),
+                            }))
+                          }
+                        >
+                          <DeleteOutlined />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+                <div className="editor-footer">
+                  <Button onClick={() => setEditingMinutes(false)} disabled={savingMinutes}>
+                    取消
+                  </Button>
+                  <Button type="primary" loading={savingMinutes} onClick={() => void saveEditedMinutes()}>
+                    保存修改
+                  </Button>
+                </div>
+              </div>
+            ) : result.minutes ? (
               <>
                 {sections.length > 1 && (
                   <div className="note-filter" role="group" aria-label="筛选纪要">

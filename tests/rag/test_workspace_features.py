@@ -1,0 +1,162 @@
+import io
+import json
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+from meeting_rag.agent_api import create_agent_app
+from meeting_rag.exporters import export_docx, export_pdf
+from meeting_rag.processing import TaskStore
+from meeting_rag.workspace_meta import WorkspaceMetaStore
+
+
+class FakeDB:
+    def execute(self, sql, params=()):
+        meeting = params[0] if params else None
+        if "meeting_name" in sql:
+            return FakeCursor(FakeRow(("示例会议",)) if meeting in {"m1", "m2"} else None)
+        return FakeCursor(FakeRow((1,)) if meeting in {"m1", "m2"} else None)
+
+
+class FakeRow:
+    def __init__(self, values):
+        self.values = values
+
+    def __getitem__(self, index):
+        return self.values[index]
+
+
+class FakeCursor:
+    def __init__(self, row):
+        self.row = row
+
+    def fetchone(self):
+        return self.row
+
+
+class WorkspaceFeaturesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        root = Path(self.tmp.name)
+        self.store = TaskStore(root / "jobs.sqlite3", root / "storage")
+        self.meta = WorkspaceMetaStore(root / "meta.sqlite3")
+        rows = [
+            {"meeting_id": "m1", "meeting_name": "周一例会", "status": "ready", "updated_at": "2026-12-10 09:00:00.000000"},
+            {"meeting_id": "m2", "meeting_name": "财务评审", "status": "ready", "updated_at": "2026-12-20 15:00:00.000000"},
+        ]
+        self.service = SimpleNamespace(
+            db=FakeDB(),
+            list_meetings=lambda limit=50, cursor=None, query=None: {
+                "meetings": [r for r in rows if not query or query in r["meeting_name"]],
+                "next_cursor": None,
+            },
+            delete_meeting=lambda mid: mid in {"m1", "m2"},
+        )
+        self.api = TestClient(create_agent_app(
+            self.service, object(), processing_store=self.store, workspace_meta=self.meta
+        ))
+
+    def _seed_task_result(self, meeting_id="m1"):
+        tid = self.store.submit_file(meeting_id, "notes.txt", b"line1\nline2")
+        self.store.claim("worker")
+        payload = {
+            "meeting_id": meeting_id,
+            "transcript": "市场部下周五提交报告\n设计部月底提交图册",
+            "segments": [
+                {"text": "市场部下周五提交报告", "start": 0.0, "end": 5.0, "speaker_id": "Speaker_1"},
+                {"text": "设计部月底提交图册", "start": 5.0, "end": 10.0, "speaker_id": "Speaker_2"},
+            ],
+            "summary_kind": "ai",
+            "summary": "示例摘要",
+            "minutes": {
+                "要点": [{"text": "讨论了季度安排", "segments": [0]}],
+                "决定": [{"text": "按期推进方案", "segments": [0, 1]}],
+                "待办": [{"text": "市场部下周五提交报告", "segments": [0]}],
+            },
+            "minutes_coverage": {"batches": 1, "incomplete": []},
+            "index_status": "ready",
+        }
+        self.store.finish(tid, payload, "worker")
+        return tid, Path(self.store.get_task(tid)["result_path"])
+
+    def test_meeting_archive_star_tags_and_date_filters(self):
+        r = self.api.patch("/api/agent/meetings/m2/meta", json={
+            "starred": True, "archived": True, "tags": ["财务", "Q4", "财务"],
+        })
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["tags"], ["财务", "Q4"])
+        self.assertEqual(self.api.get("/api/agent/meetings/tags").json()["tags"], ["Q4", "财务"])
+
+        active = self.api.get("/api/agent/meetings/page?archived=false").json()["meetings"]
+        self.assertEqual([m["meeting_id"] for m in active], ["m1"])
+        archived = self.api.get("/api/agent/meetings/page?archived=true&starred=true&tag=财务").json()["meetings"]
+        self.assertEqual([m["meeting_id"] for m in archived], ["m2"])
+        ranged = self.api.get("/api/agent/meetings/page?date_from=2026-12-15&date_to=2026-12-21").json()["meetings"]
+        self.assertEqual([m["meeting_id"] for m in ranged], ["m2"])
+
+    def test_action_center_crud_and_idempotent_import(self):
+        tid, _ = self._seed_task_result("m1")
+        imp1 = self.api.post(f"/api/actions/import/{tid}")
+        self.assertEqual(imp1.status_code, 200)
+        self.assertEqual((imp1.json()["added"], imp1.json()["skipped"]), (1, 0))
+        self.assertEqual(imp1.json()["items"][0]["owner"], "市场部")
+
+        imp2 = self.api.post(f"/api/actions/import/{tid}")
+        self.assertEqual((imp2.json()["added"], imp2.json()["skipped"]), (0, 1))
+
+        created = self.api.post("/api/actions", json={
+            "meeting_id": "m1", "title": "发送会议纪要", "owner": "张三", "due_date": "2026-12-25",
+        })
+        self.assertEqual(created.status_code, 200)
+        item_id = created.json()["item_id"]
+
+        updated = self.api.patch(f"/api/actions/{item_id}", json={"status": "done", "owner": "李四"})
+        self.assertEqual(updated.status_code, 200)
+        self.assertEqual(updated.json()["status"], "done")
+        self.assertEqual(updated.json()["owner"], "李四")
+
+        done_items = self.api.get("/api/actions?status=done").json()["items"]
+        self.assertEqual([a["item_id"] for a in done_items], [item_id])
+        self.assertEqual(self.api.delete(f"/api/actions/{item_id}").status_code, 204)
+        self.assertEqual(self.api.delete(f"/api/actions/{item_id}").status_code, 404)
+
+    def test_edit_minutes_preserves_transcript_and_exports_docx_and_pdf(self):
+        tid, path = self._seed_task_result("m1")
+        edit = self.api.put(f"/api/process/tasks/{tid}/minutes", json={
+            "minutes": {
+                "要点": [{"text": "人工修订要点", "segments": [0]}],
+                "决定": [{"text": "人工修订决定", "segments": [0, 1]}],
+                "待办": [{"text": "市场部按时汇报", "segments": [0]}],
+            }
+        })
+        self.assertEqual(edit.status_code, 200)
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(saved["transcript"], "市场部下周五提交报告\n设计部月底提交图册")
+        self.assertEqual(saved["minutes"]["要点"][0]["text"], "人工修订要点")
+        self.assertTrue(saved["minutes_coverage"]["edited"])
+
+        docx_bytes = export_docx("示例会议", saved, include_transcript=True)
+        with zipfile.ZipFile(io.BytesIO(docx_bytes)) as zf:
+            xml = zf.read("word/document.xml").decode("utf-8")
+            self.assertIn("人工修订要点", xml)
+            self.assertIn("市场部下周五提交报告", xml)
+
+        res_docx = self.api.get(f"/api/process/tasks/{tid}/export?format=docx&include_transcript=true")
+        self.assertEqual(res_docx.status_code, 200)
+        self.assertTrue(res_docx.content.startswith(b"PK"))
+
+        try:
+            pdf_bytes = export_pdf("示例会议", saved, include_transcript=True)
+        except RuntimeError:
+            self.skipTest("headless browser unavailable")
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
+        self.assertGreater(len(pdf_bytes), 1000)
+
+
+if __name__ == "__main__":
+    unittest.main()
