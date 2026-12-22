@@ -335,13 +335,21 @@ class TaskStore:
             return self._create_task(db, meeting_id, destination, "upload", key, source_id)
 
     def submit_stream(self, meeting_id: str, filename: str, stream, *, idempotency_key: Optional[str] = None,
-                      config_version: str = "processing-v1") -> str:
+                      config_version: str = "processing-v1", asr_hotwords: str = "") -> str:
         """Persist an UploadFile-like stream without buffering it in RAM."""
         if not isinstance(meeting_id, str) or not meeting_id.strip():
             raise ValueError("meeting_id must be nonempty")
         suffix = Path(filename).suffix.lower()
         if suffix not in SUPPORTED:
             raise ValueError(f"unsupported file type: {suffix or 'none'}")
+        if asr_hotwords:
+            from .audio_speakers import normalize_upload_hotwords
+            from .chunks import digest as config_digest
+            if suffix not in AUDIO:
+                raise ValueError("专名词表仅用于音视频资料")
+            asr_hotwords = normalize_upload_hotwords(asr_hotwords)
+            if asr_hotwords:
+                config_version = "asr:" + config_digest([config_version, asr_hotwords])
         temp_dir = self.storage_dir / "incoming"
         temp_dir.mkdir(parents=True, exist_ok=True)
         temp = temp_dir / f"{uuid.uuid4()}.upload"
@@ -372,7 +380,7 @@ class TaskStore:
                 if not destination.exists():
                     os.replace(temp, destination)
                 source_id = self._create_source(db, meeting_id, filename, suffix, checksum, "upload", content_version=config_version)
-                return self._create_task(db, meeting_id, destination, "upload", key, source_id)
+                return self._create_task(db, meeting_id, destination, "upload", key, source_id, asr_hotwords=asr_hotwords)
         finally:
             temp.unlink(missing_ok=True)
 
@@ -385,10 +393,12 @@ class TaskStore:
         existing = db.execute("SELECT source_id FROM processing_sources WHERE meeting_id=? AND sha256=? AND content_version=?", (meeting_id, digest, content_version)).fetchone()
         return existing[0]
 
-    def _create_task(self, db: sqlite3.Connection, meeting_id: str, path: Path, kind: str, key: Optional[str], source_id: Optional[str] = None) -> str:
+    def _create_task(self, db: sqlite3.Connection, meeting_id: str, path: Path, kind: str, key: Optional[str],
+                     source_id: Optional[str] = None, *, asr_hotwords: str = "") -> str:
         task_id, now = str(uuid.uuid4()), _now()
-        db.execute("INSERT INTO processing_tasks(task_id,meeting_id,status,stage,progress,input_path,input_kind,source_id,created_at,updated_at,idempotency_key) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                   (task_id, meeting_id, "queued", "queued", 0, str(path), kind, source_id, now, now, key))
+        db.execute("INSERT INTO processing_tasks(task_id,meeting_id,status,stage,progress,input_path,input_kind,source_id,created_at,updated_at,idempotency_key,checkpoint_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                   (task_id, meeting_id, "queued", "queued", 0, str(path), kind, source_id, now, now, key,
+                    json.dumps({"asr_hotwords": asr_hotwords}, ensure_ascii=False) if asr_hotwords else None))
         return task_id
 
     def enqueue_index(self, task_id: str):
@@ -629,8 +639,10 @@ class MaterialProcessor:
             self.transcriber = WhisperTranscriber(model_dir, os.getenv("CONFERENCE_ASR_DEVICE", "auto"))
             self._local_asr = True
 
-    def _audio(self, path: Path):
+    def _audio(self, path: Path, *, asr_hotwords=""):
         self.prepare_audio()
+        if asr_hotwords and self._local_asr:
+            return self.transcriber(str(path), extra_hotwords=asr_hotwords)
         return self.transcriber(str(path))
 
     def _make_audio_plan(self, path: Path, task_id: str, work_dir: Path) -> list[dict[str, Any]]:
@@ -670,6 +682,7 @@ class MaterialProcessor:
             media_tool("ffmpeg")
             media_tool("ffprobe")
         checkpoint = task.get("checkpoint") or json.loads(task.get("checkpoint_json") or "{}")
+        asr_hotwords = checkpoint.get("asr_hotwords", "")
         input_sha = _sha256(path)
         reusable = (checkpoint.get("segments") and
                     checkpoint.get("config", {}).get("input_sha256") == input_sha and
@@ -686,6 +699,8 @@ class MaterialProcessor:
             config = {"processor_version": "processing-v2", "input_sha256": input_sha,
                       "asr_config": self.asr_config_version, "strategy": SEGMENT_STRATEGY_VERSION,
                       "segment_seconds": self.segment_seconds, "overlap_seconds": SEGMENT_OVERLAP_SECONDS}
+            if asr_hotwords:
+                config["upload_hotwords_sha256"] = hashlib.sha256(asr_hotwords.encode("utf-8")).hexdigest()
             if self.transcriber is None or getattr(self, "_local_asr", False):
                 from .audio_speakers import (ASR_VERSION, GAP_RECOVERY_VERSION, OVERLAP_RECOVERY_VERSION,
                                              asr_options, gap_recovery_paths, overlap_model_path, speaker_model_path)
@@ -716,7 +731,7 @@ class MaterialProcessor:
                 plan = checkpoint["plan"]
             else:
                 plan = self._make_audio_plan(source, task_id, self.store.storage_dir / "segments" / task_id)
-                checkpoint = {"config": config, "plan": plan, "completed": {}}
+                checkpoint = {"config": config, "plan": plan, "completed": {}, "asr_hotwords": asr_hotwords}
                 self.store.update(task_id, stage="transcribing", progress=25, checkpoint=checkpoint, worker_id=task.get("worker_id"))
             checkpoint.setdefault("completed", {})
             finish_phase("prepare_audio")
@@ -725,7 +740,7 @@ class MaterialProcessor:
                 if sid in checkpoint["completed"]:
                     continue
                 clip = Path(item["path"]) if self.segmenter else extract_segment(source, item)
-                output = self._audio(clip)
+                output = self._audio(clip, asr_hotwords=asr_hotwords) if asr_hotwords else self._audio(clip)
                 output = output if isinstance(output, list) else [{"text": str(output)}]
                 segment_rows = []
                 for row in output:
@@ -766,7 +781,7 @@ class MaterialProcessor:
                     from .asr_review import review_contextual_terms
                     try:
                         segments = review_contextual_terms(source, segments, recognize, self.minutes_client,
-                                                           self.transcriber.verify_audio)
+                                                           self.transcriber.verify_audio, hotwords=asr_hotwords)
                     except Exception as exc:
                         logger.warning("Contextual term review unavailable (%s)", type(exc).__name__)
             finish_phase("speech_review")

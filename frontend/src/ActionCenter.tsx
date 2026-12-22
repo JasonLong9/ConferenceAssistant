@@ -194,6 +194,9 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string, aud
               {group.overdue ? ` · 逾期 ${group.overdue}` : ""}
             </button>
           ))}
+          {groupList.length > 6 && <Select allowClear showSearch optionFilterProp="label" placeholder="查看其他关联事项"
+            value={groupFilter || undefined} onChange={value => setGroupFilter(value || "")}
+            options={groupList.map(group => ({value: group.group_id, label: `${group.title} · 完成 ${group.done}/${group.total}`}))} />}
           {groupFilter && <Button size="small" onClick={() => setGroupFilter("")}>查看全部待办</Button>}
         </div>}
       </div>
@@ -386,18 +389,33 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string, aud
       </Modal>
       <Modal title="待办进展记录" open={progressOpen} onCancel={() => setProgressOpen(false)} footer={null}>
         {progressLoading ? <Spin /> : progress && <div className="stack">
+          {progress.counts && <div>
+            <Progress percent={Math.round(progress.counts.done / Math.max(1, progress.counts.total) * 100)} />
+            <small>已完成 {progress.counts.done} 项 · 进行中 {progress.counts.in_progress} 项 · 待办 {progress.counts.pending} 项</small>
+          </div>}
           {progress.items.map(item => <div key={item.item_id}>
             <Tag color={STATUS_META[item.status]?.color}>{STATUS_META[item.status]?.label}</Tag>
             {item.title}
+            {(item.owner || item.due_date) && <div><small>{item.owner ? `负责人 ${item.owner}` : ""}{item.due_date ? ` · 截止 ${item.due_date}` : ""}</small></div>}
             {item.meeting_id && <Button type="link" onClick={() => { setProgressOpen(false); openSource(item); }}>
               {meetingName(item.meeting_id)}{item.source_task_id ? " · 原文" : ""}
             </Button>}
+            {progress.items.length > 1 && <Popconfirm title="解除此事项的关联？" description="这条待办及其进展仍会保留。"
+              okText="解除关联" cancelText="取消" onConfirm={async () => {
+                try { await w.updateAction(item.item_id, { unlink: true }); setProgressOpen(false); }
+                catch { void message.error("解除关联失败，请重试"); }
+              }}><Button type="link" size="small">解除关联</Button></Popconfirm>}
           </div>)}
           {progress.events.length ? progress.events.map(event => <div key={event.event_id} className="action-row">
             <div className="action-body">
-              <small>{new Date(event.created_at * 1000).toLocaleString("zh-CN")} · {STATUS_META[event.status]?.label}</small>
-              <div>{progress.items.find(a => a.item_id === event.item_id)?.title}</div>
-              <p>{event.note || ({created:"新建事项",imported:"从会议纪要导入",linked:"关联其他会议待办",updated:"更新事项"})[event.change_kind] || "更新进展"}</p>
+              <small>{new Date(event.created_at * 1000).toLocaleString("zh-CN")} · {STATUS_META[event.status]?.label}{event.details?.actor && ` · ${event.details.actor}`}</small>
+              <div>{event.details?.after?.title || progress.items.find(a => a.item_id === event.item_id)?.title}</div>
+              {event.details?.before && event.details.after && <small>
+                {event.details.before.status !== event.details.after.status && `${STATUS_META[event.details.before.status]?.label} → ${STATUS_META[event.details.after.status]?.label} `}
+                {event.details.before.owner !== event.details.after.owner && `负责人 ${event.details.before.owner || "未指定"} → ${event.details.after.owner || "未指定"} `}
+                {event.details.before.due_date !== event.details.after.due_date && `截止 ${event.details.before.due_date || "未设置"} → ${event.details.after.due_date || "未设置"}`}
+              </small>}
+              <p>{event.note || ({created:"新建事项",imported:"从会议纪要导入",linked:"关联其他会议待办",unlinked:"解除会议待办关联",updated:"更新事项"})[event.change_kind] || "更新进展"}</p>
             </div>
           </div>) : <p>暂无进展记录，已有旧待办可继续更新。</p>}
         </div>}

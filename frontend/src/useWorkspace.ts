@@ -94,8 +94,11 @@ export type ActionSummary = {
 };
 export type ActionProgress = {
   items: ActionItem[];
-  events: { event_id: string; item_id: string; status: string; note: string; change_kind: string; created_at: number }[];
+  counts?: { total: number; pending: number; in_progress: number; done: number };
+  events: { event_id: string; item_id: string; status: string; note: string; change_kind: string; created_at: number;
+    details?: { actor: string; before: ActionEventValues | null; after: ActionEventValues | null } | null }[];
 };
+type ActionEventValues = Pick<ActionItem, "title" | "owner" | "due_date" | "status" | "group_id">;
 
 const SESSION_KEY = "ca.session.v1";
 
@@ -237,6 +240,7 @@ export function useWorkspace() {
     setAnswerQuestion("");
   }
   const [uploadMeeting, setUploadMeeting] = useState("");
+  const [uploadHotwords, setUploadHotwords] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [allMeetings, setAllMeetings] = useState<Meeting[]>([]);
   const [librarySearch, setLibrarySearch] = useState("");
@@ -645,6 +649,7 @@ export function useWorkspace() {
     setDateFrom("");
     setDateTo("");
     setCompletedUpload(undefined);
+    setUploadHotwords("");
     setLibrarySearch("");
     setMeeting("");
     setAnswer(undefined);
@@ -706,6 +711,7 @@ export function useWorkspace() {
       const form = new FormData();
       form.append("file", file);
       form.append("meeting_id", uploadMeeting.trim());
+      if (uploadHotwords.trim() && /\.(wav|mp3|m4a|mp4|webm)$/i.test(file.name)) form.append("asr_hotwords", uploadHotwords.trim());
       const result = await readJson<{ task_id: string }>(
         await request("/api/process/upload", { method: "POST", body: form }),
       );
@@ -1092,7 +1098,7 @@ export function useWorkspace() {
 
   async function updateAction(
     itemId: string,
-    patch: { title?: string; owner?: string; due_date?: string; status?: string; progress_note?: string; related_item_id?: string },
+    patch: { title?: string; owner?: string; due_date?: string; status?: string; progress_note?: string; related_item_id?: string; unlink?: boolean },
   ) {
     const updated = await readJson<ActionItem>(
       await request(`/api/actions/${encodeURIComponent(itemId)}`, {
@@ -1213,6 +1219,7 @@ export function useWorkspace() {
     setTaskId("");
     setFile(undefined);
     setUploadMeeting("");
+    setUploadHotwords("");
   }
 
   return {
@@ -1289,6 +1296,8 @@ export function useWorkspace() {
     setFile,
     uploadMeeting,
     setUploadMeeting,
+    uploadHotwords,
+    setUploadHotwords,
     upload,
     recording,
     recordingPaused,

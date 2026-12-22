@@ -43,6 +43,7 @@ SQLITE_SCHEMA = (
         note TEXT NOT NULL, change_kind TEXT NOT NULL, created_at REAL NOT NULL
     )""",
     "CREATE INDEX IF NOT EXISTS action_progress_item ON action_progress(item_id, created_at)",
+    "CREATE TABLE IF NOT EXISTS action_event_context (event_id TEXT PRIMARY KEY, details_json TEXT NOT NULL)",
 )
 
 MYSQL_SCHEMA = (
@@ -74,6 +75,9 @@ MYSQL_SCHEMA = (
         event_id VARCHAR(64) PRIMARY KEY, item_id VARCHAR(64) NOT NULL, status VARCHAR(16) NOT NULL,
         note TEXT NOT NULL, change_kind VARCHAR(32) NOT NULL, created_at DOUBLE NOT NULL,
         INDEX action_progress_item(item_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    """CREATE TABLE IF NOT EXISTS action_event_context (
+        event_id VARCHAR(64) PRIMARY KEY, details_json TEXT NOT NULL
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
 )
 
@@ -122,7 +126,12 @@ def _parse_json_list(raw: Any) -> list[Any]:
 
 def _guess_owner(text: str) -> str:
     match = _OWNER_PREFIX.match((text or "").strip())
-    return match.group(1) if match else ""
+    if match:
+        return match.group(1)
+    match = re.match(r"^(?:请|由)?([\u4e00-\u9fff]{2,4})(?:负责|負責|[：:])", (text or "").strip())
+    if match and not re.search(r"会议|會議|全体|全體|各方|各位|相关|相關|有关|有關|小组|小組|部门|部門|后续|後續", match.group(1)):
+        return match.group(1)
+    return ""
 
 
 def _validate_due_date(value: Optional[str]) -> str:
@@ -239,6 +248,7 @@ class WorkspaceMetaStore:
             self._begin_write(db)
             ids = db.execute("SELECT item_id FROM action_items WHERE meeting_id=?", (meeting_id,)).fetchall()
             for row in ids:
+                db.execute("DELETE FROM action_event_context WHERE event_id IN (SELECT event_id FROM action_progress WHERE item_id=?)", (row["item_id"],))
                 db.execute("DELETE FROM action_progress WHERE item_id=?", (row["item_id"],))
                 db.execute("DELETE FROM action_tracking WHERE item_id=?", (row["item_id"],))
             db.execute("DELETE FROM meeting_meta WHERE meeting_id=?", (meeting_id,))
@@ -251,9 +261,15 @@ class WorkspaceMetaStore:
             db.execute("BEGIN IMMEDIATE")
 
     @staticmethod
-    def _event(db, item_id, status, note, kind):
+    def _event(db, item_id, status, note, kind, *, actor="", before=None, after=None):
+        event_id = str(uuid.uuid4())
         db.execute("INSERT INTO action_progress (event_id,item_id,status,note,change_kind,created_at) VALUES (?,?,?,?,?,?)",
-                   (str(uuid.uuid4()), item_id, status, note, kind, time.time()))
+                   (event_id, item_id, status, note, kind, time.time()))
+        fields = ("title", "owner", "due_date", "status", "group_id")
+        details = {"actor": actor, "before": {key: before[key] for key in fields} if before else None,
+                   "after": {key: after[key] for key in fields} if after else None}
+        db.execute("INSERT INTO action_event_context (event_id,details_json) VALUES (?,?)",
+                   (event_id, json.dumps(details, ensure_ascii=False)))
 
     def _get_action(self, db, item_id):
         return db.execute(ACTION_SELECT + " WHERE a.item_id=?", (item_id,)).fetchone()
@@ -323,6 +339,7 @@ class WorkspaceMetaStore:
         source_segments: Optional[list[int]] = None,
         source_task_id: str = "",
         related_item_id: Optional[str] = None,
+        actor: str = "",
     ) -> dict[str, Any]:
         cleaned_title = (title or "").strip()
         if not cleaned_title or len(cleaned_title) > 500:
@@ -333,27 +350,28 @@ class WorkspaceMetaStore:
         cleaned_owner = (owner or "").strip()[:120]
         cleaned_meeting = (meeting_id or "").strip()[:200]
         refs = sorted({i for i in (source_segments or []) if type(i) is int and i >= 0})
-        item_id = str(uuid.uuid4())
-        now = time.time()
         with self._connect() as db:
             self._begin_write(db)
-            group_id = item_id
-            if related_item_id:
-                related = self._get_action(db, related_item_id)
-                if not related:
-                    raise ValueError("related action not found")
-                group_id = related["group_id"]
-            db.execute(
-                """INSERT INTO action_items
+            return self._insert_action(db, cleaned_meeting, cleaned_title, cleaned_owner, cleaned_due, status,
+                                       refs, source_task_id, related_item_id, actor)
+
+    def _insert_action(self, db, meeting_id, title, owner, due_date, status, refs, source_task_id, related_item_id, actor):
+        item_id, now = str(uuid.uuid4()), time.time()
+        group_id = item_id
+        if related_item_id:
+            related = self._get_action(db, related_item_id)
+            if not related:
+                raise ValueError("related action not found")
+            group_id = related["group_id"]
+        db.execute("""INSERT INTO action_items
                    (item_id, meeting_id, title, owner, due_date, status, source_segments_json, created_at, updated_at)
-                   VALUES (?,?,?,?,?,?,?,?,?)""",
-                (item_id, cleaned_meeting, cleaned_title, cleaned_owner, cleaned_due, status,
-                 json.dumps(refs), now, now),
-            )
-            db.execute("INSERT INTO action_tracking (item_id,group_id,source_task_id) VALUES (?,?,?)",
-                       (item_id, group_id, source_task_id if refs else ""))
-            self._event(db, item_id, status, "", "imported" if source_task_id else "created")
-            return self._serialize_action(self._get_action(db, item_id))
+                   VALUES (?,?,?,?,?,?,?,?,?)""", (item_id, meeting_id, title, owner, due_date, status,
+                    json.dumps(refs), now, now))
+        db.execute("INSERT INTO action_tracking (item_id,group_id,source_task_id) VALUES (?,?,?)",
+                   (item_id, group_id, source_task_id if refs else ""))
+        created = self._get_action(db, item_id)
+        self._event(db, item_id, status, "", "imported" if source_task_id else "created", actor=actor, after=created)
+        return self._serialize_action(created)
 
     def update_action(
         self,
@@ -365,6 +383,8 @@ class WorkspaceMetaStore:
         status: Optional[str] = None,
         progress_note: Optional[str] = None,
         related_item_id: Optional[str] = None,
+        unlink: bool = False,
+        actor: str = "",
     ) -> Optional[dict[str, Any]]:
         with self._connect() as db:
             self._begin_write(db)
@@ -383,6 +403,8 @@ class WorkspaceMetaStore:
             note = (progress_note or "").strip()
             if len(note) > 1000:
                 raise ValueError("progress note too long")
+            if unlink and related_item_id:
+                raise ValueError("不能同时关联和解除关联")
             if not db.execute("SELECT item_id FROM action_tracking WHERE item_id=?", (item_id,)).fetchone():
                 db.execute("INSERT INTO action_tracking (item_id,group_id,source_task_id) VALUES (?,?,?)", (item_id, row["group_id"], ""))
             if related_item_id:
@@ -395,7 +417,15 @@ class WorkspaceMetaStore:
                 if related["group_id"] != row["group_id"]:
                     db.execute("UPDATE action_tracking SET group_id=? WHERE group_id=?",
                                (related["group_id"], row["group_id"]))
-                    self._event(db, item_id, new_status, "", "linked")
+                    self._event(db, item_id, row["status"], "", "linked", actor=actor, before=row,
+                                after=self._get_action(db, item_id))
+            if unlink:
+                group_size = db.execute("SELECT COUNT(*) FROM action_items a LEFT JOIN action_tracking t ON a.item_id=t.item_id WHERE COALESCE(t.group_id,a.item_id)=?",
+                                        (row["group_id"],)).fetchone()[0]
+                if group_size > 1:
+                    db.execute("UPDATE action_tracking SET group_id=? WHERE item_id=?", (str(uuid.uuid4()), item_id))
+                    self._event(db, item_id, row["status"], "", "unlinked", actor=actor, before=row,
+                                after=self._get_action(db, item_id))
             title_changed = new_title != row["title"]
             refs = "[]" if title_changed else row["source_segments_json"]
             if title_changed:
@@ -405,39 +435,40 @@ class WorkspaceMetaStore:
                    WHERE item_id=?""",
                 (new_title, new_owner, new_due, new_status, now, refs, item_id),
             )
-            if note or (new_title,new_owner,new_due,new_status) != (row["title"],row["owner"],row["due_date"],row["status"]):
-                self._event(db, item_id, new_status, note, "updated")
             updated = self._get_action(db, item_id)
+            if note or (new_title,new_owner,new_due,new_status) != (row["title"],row["owner"],row["due_date"],row["status"]):
+                self._event(db, item_id, new_status, note, "updated", actor=actor, before=row, after=updated)
         return self._serialize_action(updated) if updated else None
 
     def delete_action(self, item_id: str) -> bool:
         with self._connect() as db:
             self._begin_write(db)
+            db.execute("DELETE FROM action_event_context WHERE event_id IN (SELECT event_id FROM action_progress WHERE item_id=?)", (item_id,))
             db.execute("DELETE FROM action_progress WHERE item_id=?", (item_id,))
             db.execute("DELETE FROM action_tracking WHERE item_id=?", (item_id,))
             result = db.execute("DELETE FROM action_items WHERE item_id=?", (item_id,))
             return result.rowcount > 0
 
-    def import_from_minutes(self, meeting_id: str, todo_rows: list[dict[str, Any]], source_task_id: str = "") -> dict[str, Any]:
-        existing = self.list_actions(meeting_id=meeting_id, limit=500)
-        seen = {re.sub(r"\s+", "", row["title"]).casefold() for row in existing}
+    def import_from_minutes(self, meeting_id: str, todo_rows: list[dict[str, Any]], source_task_id: str = "", actor: str = "") -> dict[str, Any]:
         added, skipped = [], 0
-        for todo in todo_rows:
-            text = str(todo.get("text") or "").strip()
-            if not text:
-                continue
-            key = re.sub(r"\s+", "", text).casefold()
-            if key in seen:
-                skipped += 1
-                continue
-            seen.add(key)
-            added.append(self.create_action(
-                meeting_id,
-                text[:500],
-                owner=_guess_owner(text),
-                source_segments=todo.get("segments") if isinstance(todo.get("segments"), list) else [],
-                source_task_id=source_task_id,
-            ))
+        meeting_id = (meeting_id or "").strip()[:200]
+        with self._connect() as db:
+            self._begin_write(db)
+            existing = db.execute("SELECT title FROM action_items WHERE meeting_id=?", (meeting_id,)).fetchall()
+            seen = {re.sub(r"\s+", "", row["title"]).casefold() for row in existing}
+            for todo in todo_rows:
+                text = str(todo.get("text") or "").strip()[:500]
+                if not text:
+                    continue
+                key = re.sub(r"\s+", "", text).casefold()
+                if key in seen:
+                    skipped += 1
+                    continue
+                seen.add(key)
+                refs = todo.get("segments")
+                refs = sorted({i for i in refs if type(i) is int and i >= 0}) if isinstance(refs, list) else []
+                added.append(self._insert_action(db, meeting_id, text, _guess_owner(text), "", "pending",
+                                                 refs, source_task_id, None, actor))
         return {"added": len(added), "skipped": skipped, "items": added}
 
     def action_progress(self, item_id: str) -> Optional[dict[str, Any]]:
@@ -450,10 +481,17 @@ class WorkspaceMetaStore:
             ids = [member["item_id"] for member in members]
             placeholders = ",".join("?" for _ in ids)
             events = db.execute(
-                f"SELECT * FROM action_progress WHERE item_id IN ({placeholders}) ORDER BY created_at DESC,event_id DESC LIMIT 100",
+                f"SELECT p.*, c.details_json FROM action_progress p LEFT JOIN action_event_context c ON p.event_id=c.event_id WHERE p.item_id IN ({placeholders}) ORDER BY p.created_at DESC,p.event_id DESC LIMIT 100",
                 ids,
             ).fetchall()
-        return {"items": [self._serialize_action(member) for member in members], "events": [dict(event) for event in events]}
+        items = [self._serialize_action(member) for member in members]
+        history = []
+        for event in events:
+            record = dict(event)
+            record["details"] = json.loads(record.pop("details_json") or "null")
+            history.append(record)
+        counts = {"total": len(items), **{status: sum(item["status"] == status for item in items) for status in ACTION_STATES}}
+        return {"items": items, "events": history, "counts": counts}
 
     def action_summary(self, today: str) -> dict[str, Any]:
         today = _validate_due_date(today)

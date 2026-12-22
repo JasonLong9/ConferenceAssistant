@@ -20,6 +20,14 @@ class FakeClient:
 
 
 class RealAdapterTests(unittest.TestCase):
+    def test_independent_cross_meeting_subquestion_keeps_its_own_subject(self):
+        from meeting_rag.agent_api import locate_text_source
+        question = "教育部和行政院分别提出多少年？另外法律修订由哪个部门提出？"
+        self.assertIn("另外法律修订由哪个部门提出", _retrieval_queries(question))
+        self.assertEqual(locate_text_source([{"line_start": 3, "line_end": 3, "text": "正式批准"},
+                                            {"line_start": 5, "line_end": 5, "text": "预算85万元"}],
+                                           "批准\n预算85"), (3, 5))
+        self.assertIsNone(locate_text_source([{"line_start": 1, "text": "重复"}, {"line_start": 2, "text": "重复"}], "重复"))
     def test_adaptive_cross_meeting_retrieval_balances_and_escalates(self):
         calls = []
         first = dict(self.docs()[0], meeting_name="会议一", content="会议一报告")

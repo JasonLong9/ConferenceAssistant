@@ -281,6 +281,13 @@ export function Capture({
           />
         </label>
         {!submitted && <small className="notice">同名资料会更新原会议。处理时会将文字发送至配置的 AI 服务生成纪要。</small>}
+        {!audio && !submitted && w.file && /\.(wav|mp3|m4a|mp4|webm)$/i.test(w.file.name) && <label>
+          专名词表（可选）
+          <Input.TextArea aria-label="专名词表" rows={2} maxLength={300} disabled={busy}
+            value={w.uploadHotwords} onChange={e => w.setUploadHotwords(e.target.value)}
+            placeholder="例如：项目名称、参会人员姓名、产品品牌，以逗号分隔" />
+          <small className="notice">帮助识别这份录音中的专有名词。</small>
+        </label>}
         {sameName && <Alert showIcon type="warning" message="会议库已有同名会议。要保留两场会议，请修改名称。" />}
         {w.backupChunks.length > 0 && !w.recording && (
           <Alert

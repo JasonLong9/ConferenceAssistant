@@ -11,6 +11,22 @@ DOCS = [
 
 
 class AgentWorkflowTests(unittest.TestCase):
+    def test_citation_repair_recovers_only_independently_verified_claim(self):
+        def generate(question, docs):
+            return {"answer": "完善法规 [c1]；这是转录原文 [c3]", "claims": [
+                {"text": "完善法规", "citations": ["c1"]}, {"text": "这是转录原文", "citations": ["c3"]}]}
+        def semantic(question, claim, doc):
+            return claim["text"] in doc["content"]
+        def repair(question, claims, docs):
+            self.assertEqual([claim["text"] for claim in claims], ["完善法规"])
+            return {0: ["c2"]}
+        result = QAWorkflow(self.retriever, generate, self.checker, semantic_checker=semantic,
+                            citation_repair=repair).run("两场会议有什么内容？")
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["citations"], ["c2", "c3"])
+        self.assertIn("完善法规 [c2]", result["answer"])
+        self.assertNotIn("暂缺", result["answer"])
+
     def retriever(self, question, meeting_id, top_k):
         docs = [d for d in DOCS if meeting_id is None or d["meeting_id"] == meeting_id]
         return docs[:top_k]

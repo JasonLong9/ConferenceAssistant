@@ -49,6 +49,7 @@ Retriever = Callable[[str, Optional[str], int], List[Dict[str, Any]]]
 EvidenceChecker = Callable[[str, List[Dict[str, Any]]], Any]
 SemanticChecker = Callable[[str, Dict[str, Any], Dict[str, Any]], Optional[bool]]
 Generator = Callable[[str, List[Dict[str, Any]]], Any]
+CitationRepair = Callable[[str, List[Dict[str, Any]], List[Dict[str, Any]]], Dict[int, List[str]]]
 
 
 def _trace(state: AgentState, node: str, **details: Any) -> None:
@@ -78,6 +79,7 @@ class QAWorkflow:
     semantic_checker: Optional[SemanticChecker] = None
     max_retries: int = MAX_RETRIES
     initial_top_k: int = 3
+    citation_repair: Optional[CitationRepair] = None
 
     def _retrieve(self, state: AgentState) -> None:
         previous = state.get("retrieval_results", [])
@@ -266,6 +268,23 @@ class QAWorkflow:
                 outcomes = list(pool.map(verify_claim, claims))
         else:
             outcomes = [verify_claim(claim) for claim in claims]
+        rejected = [index for index, outcome in enumerate(outcomes) if not outcome[2] and
+                    isinstance(claims[index], dict) and isinstance(claims[index].get("text"), str)]
+        recovered = False
+        if rejected and self.citation_repair is not None:
+            try:
+                repairs = self.citation_repair(state["question"], [claims[index] for index in rejected], docs)
+                for relative, ids in repairs.items():
+                    if type(relative) is not int or not 0 <= relative < len(rejected) or not ids:
+                        continue
+                    index = rejected[relative]
+                    outcome = verify_claim(dict(claims[index], citations=ids))
+                    if outcome[2]:
+                        outcomes[index] = outcome
+                        recovered = True
+                _trace(state, "citation_repair", action="recovered" if recovered else "no_supported_repair")
+            except Exception:
+                _trace(state, "citation_repair", action="unavailable")
         for claim_checks, kept, ok, error in outcomes:
             if error is not None:
                 state["failure_reason"] = error
@@ -282,6 +301,11 @@ class QAWorkflow:
         state["citation_checks"] = checks
         if all_valid and claim_support_known:
             state["failure_reason"] = None
+            if recovered:
+                state["answer"] = "\n".join(text + " " + " ".join(f"[{cid}]" for cid in ids)
+                                             for text, ids in supported_claims)
+                state["citations"] = _citation_ids(state["answer"])
+                state["citation_checks"] = supported_checks
             if state.get("evidence_partial"):
                 state["answer"] += "\n其余内容暂缺少可核对的原文依据。"
         elif supported_claims:

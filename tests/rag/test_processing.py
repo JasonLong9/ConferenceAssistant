@@ -91,6 +91,26 @@ class AudioGapRecoveryTests(unittest.TestCase):
         self.assertEqual(original[:start] + new + original[end:], "委員會表決覆議不成立。")
         self.assertEqual(term_alternatives(original, "委员会表决覆议已成立。"), [])
 
+    def test_name_length_repair_requires_opt_in_and_preserves_decisions(self):
+        from meeting_rag.asr_review import term_alternatives
+        original = "会议确认马太溪堰塞湖需要处理"
+        candidate = "会议确认马太鞍溪堰塞湖需要处理"
+        self.assertEqual(term_alternatives(original, candidate), [])
+        proposed = term_alternatives(original, candidate, allow_length_changes=True)
+        self.assertEqual(len(proposed), 1)
+        start, end, word = proposed[0]
+        self.assertEqual(original[:start] + word + original[end:], candidate)
+        self.assertEqual(term_alternatives("会议确认该方案已经通过需要执行", "会议确认该方案还没通过需要执行", allow_length_changes=True), [])
+
+    def test_upload_glossary_merges_only_aligned_name_edits(self):
+        from meeting_rag.audio_speakers import merge_glossary_rows
+        original = [{"start": 0, "end": 5, "text": "会议确认马太溪堰塞湖需要处理，预算为80万元。"}]
+        hinted = [{"start": 0, "end": 5, "text": "会议确认马太鞍溪堰塞湖需要处理，预算为90万元。"}]
+        merged = merge_glossary_rows(original, hinted, "马太鞍溪")
+        self.assertEqual(merged[0]["text"], "会议确认马太鞍溪堰塞湖需要处理，预算为80万元。")
+        self.assertEqual(merged[0]["asr_original_text"], original[0]["text"])
+        self.assertEqual(merge_glossary_rows(original, [{"text":"马太鞍溪"}], "马太鞍溪"), original)
+
     def test_audio_window_reader_reuses_pcm_and_keeps_exact_sample_boundaries(self):
         import numpy as np
         from meeting_rag.audio_speakers import AudioWindowReader
@@ -213,6 +233,17 @@ class ProcessingTests(unittest.TestCase):
         task = self.store.submit_stream("m1", "notes.txt", io.BytesIO(b"a\nb\n"))
         same = self.store.submit_file("m1", "notes.txt", b"a\nb\n")
         self.assertEqual(task, same)
+
+    def test_upload_glossary_is_durable_and_part_of_deduplication(self):
+        one = self.store.submit_stream("m1", "meeting.wav", io.BytesIO(b"wave"), asr_hotwords="马太鞍溪、内政部")
+        same = self.store.submit_stream("m1", "meeting.wav", io.BytesIO(b"wave"), asr_hotwords="马太鞍溪,内政部,内政部")
+        plain = self.store.submit_stream("m1", "meeting.wav", io.BytesIO(b"wave"))
+        self.assertEqual(one, same)
+        self.assertNotEqual(one, plain)
+        self.assertEqual(self.store.get_task(one)["checkpoint"]["asr_hotwords"], "马太鞍溪、内政部")
+        self.assertFalse(self.store.get_task(plain)["checkpoint"].get("asr_hotwords"))
+        with self.assertRaises(ValueError):
+            self.store.submit_stream("m1", "notes.txt", io.BytesIO(b"text"), asr_hotwords="内政部")
 
     def test_recording_requires_contiguous_parts_and_deduplicates(self):
         session = self.store.create_session("m1")["session_id"]

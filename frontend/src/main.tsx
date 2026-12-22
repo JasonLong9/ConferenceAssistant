@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Alert, Avatar, Badge, Button, ConfigProvider, Drawer, Dropdown, Input, Modal, Popconfirm, Progress, Segmented, Select, Spin, Tag, Tooltip, message } from "antd";
+import { Alert, Avatar, Badge, Button, ConfigProvider, Drawer, Dropdown, Input, Modal, Popconfirm, Progress, Segmented, Select, Space, Spin, Tag, Tooltip, message } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import {
   AppstoreOutlined,
@@ -421,7 +421,11 @@ function Assistant({
             options={(w.allMeetings.length ? w.allMeetings : w.meetings).map(m => ({
               label: titleOf(m.meeting_name || m.meeting_id), value: m.meeting_id
             }))} />
-          <Alert type="info" showIcon message="可以比较不同会议的决定、任务或讨论结果，引用将指向各自会议原文。" />
+            <Alert type="info" showIcon message="可以比较不同会议的正式决定、变更和待办进展，引用将指向各自原文。" />
+            <Space wrap>
+              <Button size="small" onClick={() => choose("这些会议中同一事项的决定有哪些冲突或变更？哪些是后来确认的决定？")}>比较决定变化</Button>
+              <Button size="small" onClick={() => choose("分别总结各场会议的待办进展，哪些已完成、哪些仍需跟进？")}>总结待办进展</Button>
+            </Space>
         </div>
       ) : manual ? (
         <Input

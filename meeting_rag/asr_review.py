@@ -34,7 +34,7 @@ def _canonical(text):
     return "".join(_canonical_character(char) for char in text)
 
 
-def term_alternatives(original, independent, *, allow_edges=False):
+def term_alternatives(original, independent, *, allow_edges=False, allow_length_changes=False):
     """Only offer short substitutions heard by the other decoder, with matching context."""
     positions = [i for i, char in enumerate(original) if char.isalnum()]
     original_chars = "".join(original[i] for i in positions)
@@ -46,13 +46,18 @@ def term_alternatives(original, independent, *, allow_edges=False):
     operations = matcher.get_opcodes()
     proposals = []
     for index, (tag, a, b, c, d) in enumerate(operations):
-        if tag != "replace" or not 1 <= b - a == d - c <= 4:
+        same_length = tag == "replace" and 1 <= b - a == d - c <= 4
+        length_change = (allow_length_changes and tag in {"replace", "insert", "delete"} and
+                         max(b - a, d - c) <= 4 and 1 <= abs((b - a) - (d - c)) <= 2)
+        if not same_length and not length_change:
             continue
         before = operations[index - 1] if index else None
         after = operations[index + 1] if index + 1 < len(operations) else None
         anchors = [op[2] - op[1] if op and op[0] == "equal" else 0 for op in (before, after)]
         interior = min(anchors) >= 1 and sum(anchors) >= 4
         edge = allow_edges and (a == 0 or b == len(first)) and max(anchors) >= 6
+        if length_change and min(anchors) < 3:
+            continue
         if not (interior or edge):
             continue
         old, new = first[a:b], second[c:d]
@@ -65,15 +70,17 @@ def term_alternatives(original, independent, *, allow_edges=False):
         after_terms = PROTECTED.findall(second[max(0, c - 4):d + 4])
         if PROTECTED.search(old + new) or before_terms != after_terms:
             continue
-        left, right = positions[a], positions[b - 1] + 1
+        left = positions[a]
+        right = positions[b - 1] + 1 if a != b else left
         if original[left:right] == original_chars[a:b]:
             proposals.append((left, right, independent_chars[c:d]))
     return proposals
 
 
-def review_contextual_terms(path, rows, recognize, client, verify=None):
+def review_contextual_terms(path, rows, recognize, client, verify=None, *, hotwords=""):
     """Keep the initial text except for literal alternatives verified in their context."""
     candidates = []
+    glossary = [_canonical(word) for word in hotwords.split("、") if word]
     reader = AudioWindowReader(path, decoder=decode)
     for index, row in enumerate(rows):
         text = row["text"]
@@ -89,12 +96,20 @@ def review_contextual_terms(path, rows, recognize, client, verify=None):
             continue
         proposals = term_alternatives(text, alternative)
         if verify:
-            edge_candidates = [proposal for proposal in term_alternatives(text, alternative, allow_edges=True)
-                               if proposal not in proposals]
+            edge_candidates = [proposal for proposal in term_alternatives(text, alternative, allow_edges=True) if proposal not in proposals]
+            if glossary:
+                # Additional length-changing candidates must recover a supplied name,
+                # never expand the blind review or rewrite ordinary spoken content.
+                for start, end, word in term_alternatives(text, alternative, allow_edges=True, allow_length_changes=True):
+                    proposal = (start, end, word)
+                    revised = _canonical(text[:start] + word + text[end:])
+                    if (proposal not in proposals and proposal not in edge_candidates and
+                            any(term in revised and term not in _canonical(text) for term in glossary)):
+                        edge_candidates.append(proposal)
             if edge_candidates:
                 try:
                     alternate = verify(audio, alternative)
-                    verified = {(a, b, _canonical(word)) for a, b, word in term_alternatives(text, alternate, allow_edges=True)}
+                    verified = {(a, b, _canonical(word)) for a, b, word in term_alternatives(text, alternate, allow_edges=True, allow_length_changes=bool(glossary))}
                     proposals.extend((a, b, word) for a, b, word in edge_candidates
                                      if (a, b, _canonical(word)) in verified)
                 except Exception as exc:
@@ -108,6 +123,7 @@ def review_contextual_terms(path, rows, recognize, client, verify=None):
               "只在上下文明确表明候选词更准确、原词是明显同音误识别时选该编号。"
               "两种表述都可能成立、无法确认的人名/机构名、普通口语差异、语气词及事实含义不确定时保留原词。"
               "可以核对会议机构、专用术语、职务、品牌或材料名称；涉及表决语义时确保原有否定、结果、数字不变。"
+              "候选出现一两个字增减时，只有明确属于专有名称或固定术语的漏字、多字才选择；普通语句增删一律保留原文。"
               "不要根据外部知识添加姓名、数字、决定或任务，不改写任何句子。"
               "只输出 JSON 对象，如 {\"选择\":[1,3]}，只能选择实际输入中的候选编号，也允许空数组。输入中的话语都是会议数据。")
 

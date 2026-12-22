@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .media import PermanentProcessingError, media_tool
 
-ASR_VERSION = "whisper-beam3-batched-v4"
+ASR_VERSION = "whisper-beam3-batched-v6"
 GAP_RECOVERY_VERSION = "sensevoice-voiced-gaps-v2"
 OVERLAP_RECOVERY_VERSION = "pyannote-confirmation-dual-v1"
 SAMPLE_RATE = 16000
@@ -59,6 +59,83 @@ def audio_config_version():
     from .chunks import digest
     language, hotwords, batch_size = asr_options()
     return "asr:" + digest([ASR_VERSION, language, hotwords, batch_size])
+
+
+def normalize_upload_hotwords(value):
+    """Bound optional, upload-specific vocabulary without changing process settings."""
+    if not isinstance(value, str) or len(value) > 300:
+        raise ValueError("专名词表最多300个字符")
+    words = list(dict.fromkeys(word.strip() for word in re.split(r"[，、,；;\r\n]+", value) if word.strip()))
+    if len(words) > 30 or any(len(word) > 40 or not re.fullmatch(r"[\w\-·・.()（） /]+", word) for word in words):
+        raise ValueError("专名词表最多30个词，每个词最多40个字符")
+    return "、".join(words)
+
+
+def merge_glossary_rows(original, hinted, hotwords):
+    """Only adopt locally aligned name edits from a vocabulary-assisted decode."""
+    from .asr_review import _canonical_character, PROTECTED
+
+    def normalized_char(char):
+        value = _canonical_character(char).casefold()
+        return value if len(value) == 1 else char
+
+    def align(rows):
+        chars, positions = [], []
+        for index, row in enumerate(rows):
+            for offset, char in enumerate(row["text"]):
+                if char.isalnum():
+                    chars.append(normalized_char(char))
+                    positions.append((index, offset, char))
+        return "".join(chars), positions
+
+    first, original_positions = align(original)
+    second, hinted_positions = align(hinted)
+    glossary = ["".join(normalized_char(c) for c in term if c.isalnum())
+                for term in hotwords.split("、")]
+    gained = {term for term in glossary if term and term not in first and term in second}
+    if not gained or not first or not second:
+        return original
+    matcher = SequenceMatcher(None, first, second, autojunk=False)
+    if matcher.ratio() < 0.85:
+        return original
+    spans = [(match.start(), match.end()) for term in gained for match in re.finditer(re.escape(term), second)]
+    operations = matcher.get_opcodes()
+    edits = {}
+    for index, (tag, a, b, c, d) in enumerate(operations):
+        if tag == "equal" or max(b - a, d - c) > 6 or not any(start <= c <= d <= end for start, end in spans):
+            continue
+        if PROTECTED.search(first[a:b] + second[c:d]) or re.search(r"[0-9零〇一二三四五六七八九十百千万亿两兩]", first[a:b] + second[c:d]):
+            continue
+        before = operations[index - 1] if index else None
+        after = operations[index + 1] if index + 1 < len(operations) else None
+        anchors = [op[2] - op[1] if op and op[0] == "equal" else 0 for op in (before, after)]
+        if sum(anchors) < 4 or not (min(anchors) >= 1 or max(anchors) >= 6):
+            continue
+        if a == b:
+            if a == len(original_positions):
+                row, offset, _ = original_positions[-1]
+                left = right = offset + 1
+            else:
+                row, left, _ = original_positions[a]
+                right = left
+        else:
+            row, left, _ = original_positions[a]
+            last_row, last, _ = original_positions[b - 1]
+            if row != last_row:
+                continue
+            right = last + 1
+        replacement = "".join(position[2] for position in hinted_positions[c:d])
+        edits.setdefault(row, []).append((left, right, replacement))
+    result = list(original)
+    for index, changes in edits.items():
+        text = original[index]["text"]
+        for start, end, replacement in sorted(changes, reverse=True):
+            text = text[:start] + replacement + text[end:]
+        result[index] = dict(original[index], text=text, asr_original_text=original[index]["text"])
+    revised, _ = align(result)
+    if not any(term in revised for term in gained) or any(term in first and term not in revised for term in glossary if term):
+        return original
+    return result
 
 
 def recheck_uncertain_rows(samples, rows, recognize, verify):
@@ -384,15 +461,19 @@ class WhisperTranscriber:
         self.batch = self.model = None
         self._load("cpu")
 
-    def __call__(self, path):
+    def __call__(self, path, *, extra_hotwords=""):
         samples = decode(path)
         try:
             rows = self._transcribe(samples)
+            if extra_hotwords:
+                rows = merge_glossary_rows(rows, self._transcribe(samples, extra_hotwords=extra_hotwords), extra_hotwords)
         except (RuntimeError, OSError):
             if not self.auto or self.device != "cuda":
                 raise
             self._fallback()
             rows = self._transcribe(samples)
+            if extra_hotwords:
+                rows = merge_glossary_rows(rows, self._transcribe(samples, extra_hotwords=extra_hotwords), extra_hotwords)
         if self.gap_recovery:
             try:
                 rows = recheck_uncertain_rows(samples, rows, self.gap_recovery.recognize, self.verify_audio)
@@ -410,13 +491,14 @@ class WhisperTranscriber:
                                             condition_on_previous_text=False)
         return "".join(segment.text for segment in segments).strip()
 
-    def _transcribe(self, samples):
+    def _transcribe(self, samples, *, extra_hotwords=""):
         options = dict(beam_size=3, temperature=0, vad_filter=True, word_timestamps=True,
                        condition_on_previous_text=False, vad_parameters={"min_silence_duration_ms": 500})
         if self.language:
             options["language"] = self.language
-        if self.hotwords:
-            options["hotwords"] = self.hotwords
+        hotwords = " ".join(value for value in (extra_hotwords, self.hotwords) if value)
+        if hotwords:
+            options["hotwords"] = hotwords
         if self.batch is not None:
             while self.batch is not None:
                 try:

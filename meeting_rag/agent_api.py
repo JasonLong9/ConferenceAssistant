@@ -81,6 +81,25 @@ class ActionUpdateRequest(BaseModel):
     status: Optional[str] = Field(default=None, max_length=16)
     related_item_id: Optional[str] = Field(default=None, max_length=64)
     progress_note: Optional[str] = Field(default=None, max_length=1000)
+    unlink: bool = False
+
+
+def locate_text_source(segments, content):
+    """Locate uniquely matching indexed text in the original version's line ranges."""
+    rows = [row for row in segments if row.get("line_start") is not None and row.get("text")]
+    if not rows or not content:
+        return None
+    joined = "\n".join(row["text"] for row in rows)
+    first = joined.find(content)
+    if first < 0 or joined.find(content, first + 1) >= 0:
+        return None
+    last, offset, matching = first + len(content), 0, []
+    for row in rows:
+        end = offset + len(row["text"])
+        if offset < last and end > first:
+            matching.append(row)
+        offset = end + 1
+    return (matching[0]["line_start"], matching[-1].get("line_end", matching[-1]["line_start"])) if matching else None
 
 
 def _public_result(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -439,18 +458,19 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             raise HTTPException(status_code=422, detail=str(exc))
 
     @app.post("/api/actions")
-    async def create_action(body: ActionCreateRequest):
+    async def create_action(body: ActionCreateRequest, http: Request):
         try:
             return await asyncio.to_thread(
                 meta_or_503().create_action,
                 body.meeting_id, body.title,
                 owner=body.owner, due_date=body.due_date, status=body.status, related_item_id=body.related_item_id,
+                actor=current_user(http),
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
 
     @app.post("/api/actions/import/{task_id}")
-    async def import_actions_from_task(task_id: str):
+    async def import_actions_from_task(task_id: str, http: Request):
         store = store_or_503()
         task = await asyncio.to_thread(store.get_task, task_id)
         if not task or task["status"] != "succeeded":
@@ -461,7 +481,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         payload = display_minutes(json.loads(path.read_text(encoding="utf-8")))
         todos = (payload.get("minutes") or {}).get("待办") or []
         return await asyncio.to_thread(
-            meta_or_503().import_from_minutes, payload.get("meeting_id") or task["meeting_id"], todos, task_id
+            meta_or_503().import_from_minutes, payload.get("meeting_id") or task["meeting_id"], todos, task_id, current_user(http)
         )
 
     @app.get("/api/actions/summary")
@@ -480,12 +500,12 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         return result
 
     @app.patch("/api/actions/{item_id}")
-    async def update_action(item_id: str, body: ActionUpdateRequest):
+    async def update_action(item_id: str, body: ActionUpdateRequest, http: Request):
         try:
             updated = await asyncio.to_thread(
                 meta_or_503().update_action,
                 item_id, title=body.title, owner=body.owner, due_date=body.due_date, status=body.status,
-                related_item_id=body.related_item_id, progress_note=body.progress_note,
+                related_item_id=body.related_item_id, progress_note=body.progress_note, unlink=body.unlink, actor=current_user(http),
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
@@ -745,14 +765,17 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                     "哪些", "分别", "怎么", "如何", "是否", "可以", "需要", "之后", "这边",
                     "一个", "这个", "那个", "还是", "进行", "开展", "以及", "并且", "相关"}
             wanted = grams(question) - stop
-            notes = payload.get("minutes") or {}
+            notes = payload.get("source_minutes") if (payload.get("minutes_coverage") or {}).get("edited") else payload.get("minutes")
+            notes = notes or {}
+            from .real_agent import comparison_question
+            compare = comparison_question(question)
             # Score every decision/action note, preferring distinct items rather than
             # letting duplicate wordings over the same segment consume every slot.
             matched = []
             for name in ("决定", "待办"):
                 for row in notes.get(name, []):
                     overlap = grams(row["text"]) & wanted
-                    if len(overlap) >= 2:
+                    if not row.get("manual") and (len(overlap) >= 2 or (compare and name == "决定")):
                         matched.append((name, row, overlap))
             frequency = Counter(term for _, _, overlap in matched for term in overlap)
             ranked = [(sum(1 / frequency[term] for term in overlap), len(overlap),
@@ -762,7 +785,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             ranked.sort(key=lambda item: (item[0], item[1], item[2]), reverse=True)
             selected, seen_spans = [], []
             for _, overlap, _, row in ranked:
-                if overlap < 3 and len(selected) >= 2:
+                if overlap < 3 and len(selected) >= (4 if compare else 2):
                     continue
                 refs = set(row.get("segments") or [])
                 if not refs:
@@ -852,23 +875,27 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         results = {}
         for source in state.get("retrieval_results", []):
             start = source.get("start_time")
-            if source.get("chunk_id") not in checked or start is None or source.get("source_type") != "transcript":
+            if source.get("chunk_id") not in checked:
                 continue
             meeting_id = source["meeting_id"]
             if meeting_id not in results:
                 task, path = latest_result(meeting_id)
                 matched = None
-                if path and audio_file(processing_store, task):
+                if path:
                     try:
                         payload = json.loads(path.read_text(encoding="utf-8"))
                         begins = {(row.get("start"), row["text"].strip()) for row in payload["segments"]}
-                        matched = (task["task_id"], begins)
+                        matched = (task["task_id"], begins, payload["segments"], bool(audio_file(processing_store, task)))
                     except (OSError, ValueError, KeyError):
                         pass
                 results[meeting_id] = matched
             audio = results[meeting_id]
-            if audio and (start, source["content"].split("\n", 1)[0].strip()) in audio[1]:
+            if audio and audio[3] and start is not None and source.get("source_type") == "transcript" and (start, source["content"].split("\n", 1)[0].strip()) in audio[1]:
                 source["audio_task_id"] = audio[0]
+            elif audio and not audio[3] and source.get("source_type") in {"minutes", "text"}:
+                lines = locate_text_source(audio[2], source.get("content"))
+                if lines:
+                    source.update(task_id=audio[0], line_start=lines[0], line_end=lines[1])
 
     def index_job(job, worker_id):
         store = app.state.processing_store
@@ -955,6 +982,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
 
     @app.post("/api/process/upload")
     async def upload_material(meeting_id: str = Form(...), file: UploadFile = File(...),
+                              asr_hotwords: str = Form(default="", max_length=300),
                               idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key")):
         try:
             filename = file.filename or "upload.bin"
@@ -962,8 +990,11 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             if Path(filename).suffix.lower() in AUDIO:
                 from .audio_speakers import audio_config_version
                 version = audio_config_version()
+            options = {"idempotency_key": idempotency_key, "config_version": version}
+            if asr_hotwords:
+                options["asr_hotwords"] = asr_hotwords
             task_id = await asyncio.to_thread(store_or_503().submit_stream, meeting_id.strip(), filename,
-                                              file.file, idempotency_key=idempotency_key, config_version=version)
+                                              file.file, **options)
             return {"task_id": task_id, "status": "queued"}
         except PermanentProcessingError as exc:
             raise HTTPException(status_code=503, detail="audio recognition configuration unavailable") from exc
