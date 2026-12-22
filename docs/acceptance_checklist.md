@@ -34,6 +34,8 @@
 
 本机运行包校验通过，共 67 个运行文件，ZIP 约 603 KB。解压后的包使用独立路径导入后端，确定性 HTTP 问答、前端 HTML 与 JavaScript 资源均返回正常结果，API/Worker/管理员三个启动入口均可加载。新增交付包白名单和校验回归后，后端完整测试 167/167 通过，前端生产构建通过。
 
+远端功能提交 `eval-audit-delivery` 的 历史 GitHub Actions 验证 已完成，`backend`、`frontend`、`delivery` 三项作业均成功，`conferenceassistant-web` 和 `conferenceassistant-runtime` 制品均实际发布；完整运行包制品 包含 ZIP 及其 SHA256 校验值。
+
 ## 后续质量改进
 
 1. 扩大真实连续会议、正式表决与长会的独立测试样本，对决定、待办和回答进行人工盲评，完善人工相关性标注及置信区间。
