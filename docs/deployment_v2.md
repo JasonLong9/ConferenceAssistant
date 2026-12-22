@@ -4,7 +4,18 @@
 
 ## 1. 环境与依赖
 
-- Python 3.12、Node.js 22、Docker Compose v2
+可从仓库源代码构建，也可在 GitHub Actions 的成功 main 工作流中下载 `conferenceassistant-runtime`，核对 ZIP 文件附带的 SHA256 后解压到新目录，并在该目录配置本机 `.env`。已有的持久数据目录应保留。
+
+```powershell
+$archive = Get-ChildItem -File -Filter 'conferenceassistant-runtime-*.zip' | Select-Object -First 1
+$expected = ((Get-Content -LiteralPath "$($archive.FullName).sha256") -split '\s+')[0]
+if ((Get-FileHash -LiteralPath $archive.FullName -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw '运行包校验失败' }
+Expand-Archive -LiteralPath $archive.FullName -DestinationPath .\conferenceassistant-runtime
+```
+
+在下载目录执行，校验通过后将包解压到 `conferenceassistant-runtime` 新目录。运行包的 `frontend/dist` 已构建完成，可直接提供页面。
+
+- Python 3.12、Docker Compose v2；从源代码构建前端时需要 Node.js 22
 - FFmpeg 与 FFprobe 已加入 PATH
 - 中文 ASR 建议使用支持 CUDA 的 NVIDIA GPU；在 CPU 上也可运行，耗时因设备而异
 - 本机计划使用的模型文件及足够的存储空间
@@ -72,7 +83,7 @@ npm run build
 Set-Location ..
 ```
 
-管理员创建命令会交互输入密码。API 和 Worker 分别在两个终端中运行，二者读取同一份本机 `.env` 并共享处理文件目录。
+使用运行包时，执行创建管理员和数据库命令即可，前端构建步骤可省略。管理员创建命令会交互输入密码。API 和 Worker 分别在两个终端中运行，二者读取同一份本机 `.env` 并共享处理文件目录。
 
 ```powershell
 # 终端 A
@@ -91,6 +102,6 @@ Set-Location ..
 
 - 授权全局任务读取账号可通过 `GET /api/agent/metrics` 获取 API 进程累计真实模型请求数、已报告的输入/输出及缓存令牌、模型请求累计耗时。音频任务结果还保存 Worker 的转写、复核、声纹与纪要耗时和模型使用量。
 - 模型用量按供应商公布的计费单价估算，并注意缓存折扣与促销期限。未返回 usage 的请求无法准确核算。
-- GitHub Actions 对后端、前端和确定性 API 的真实浏览器冒烟测试执行自动验证，并上传前端构建产物。服务器上的更新由部署人员结合当前数据与服务状态执行。CI 不运行个人录音或调用个人模型密钥。
+- GitHub Actions 对后端、前端和确定性 API 的真实浏览器冒烟测试执行自动验证，并上传前端构建产物。main 的持续交付作业依赖两项验证成功，下载本次验证的前端制品并打包后端、部署配置及配置模板，发布完整 ZIP、文件清单与 SHA256 校验值。模型、真实密钥、会议录音和持久数据库由部署环境提供。服务器上的更新由部署人员结合当前数据与服务状态执行。CI 不运行个人录音或调用个人模型密钥。
 
 生产环境的 MySQL、Milvus、Redis 健康状态和持久目录应单独验证。较详细的数据库迁移、授权与缓存实验见 [混合检索与数据库验证](milvus_mysql_retrieval.md)。P1 性能与检索对照见 [评测报告](p1_evaluation.md)。

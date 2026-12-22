@@ -2,6 +2,8 @@
 
 评测日期 2026-12-20。基线为 Git `eval-p0-baseline`，最终代码含人工纪要来源隔离、版本专属检索、决定去重和待办缺口复核。Xing4.1-Preview、实际 FastAPI HTTP、独立处理 Worker、本机 BGE 混合检索及 GPU 语音处理均参与实测。生产 Docker/API 初始未运行，使用隔离 SQLite/Chroma 数据目录和临时开发令牌。本次没有验证 MySQL/Milvus/Redis 容器配置或账号密码登录。
 
+后续正式环境七项版本和编辑来源隔离复验结果见 [开发任务验收清单](acceptance_checklist.md)。
+
 ## 样本和方法
 
 | 样本 | 内容 | 用途 |

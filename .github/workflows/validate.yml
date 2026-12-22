@@ -66,3 +66,27 @@ jobs:
           name: conferenceassistant-web
           path: frontend/dist
           if-no-files-found: error
+  delivery:
+    # Continuous delivery of the tested runtime; deployment remains per environment.
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download validated frontend
+        uses: actions/download-artifact@v4
+        with:
+          name: conferenceassistant-web
+          path: frontend/dist
+      - name: Build and verify runtime delivery bundle
+        run: python scripts/build_delivery.py --revision "$GITHUB_SHA" --output dist/delivery
+      - name: Publish runtime and checksum
+        uses: actions/upload-artifact@v4
+        with:
+          name: conferenceassistant-runtime
+          path: dist/delivery/*
+          if-no-files-found: error
