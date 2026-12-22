@@ -34,6 +34,15 @@ SQLITE_SCHEMA = (
     )""",
     "CREATE INDEX IF NOT EXISTS action_items_status ON action_items (status, due_date, created_at DESC)",
     "CREATE INDEX IF NOT EXISTS action_items_meeting ON action_items (meeting_id, created_at DESC)",
+    """CREATE TABLE IF NOT EXISTS action_tracking (
+        item_id TEXT PRIMARY KEY, group_id TEXT NOT NULL, source_task_id TEXT NOT NULL DEFAULT ''
+    )""",
+    "CREATE INDEX IF NOT EXISTS action_tracking_group ON action_tracking(group_id)",
+    """CREATE TABLE IF NOT EXISTS action_progress (
+        event_id TEXT PRIMARY KEY, item_id TEXT NOT NULL, status TEXT NOT NULL,
+        note TEXT NOT NULL, change_kind TEXT NOT NULL, created_at REAL NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS action_progress_item ON action_progress(item_id, created_at)",
 )
 
 MYSQL_SCHEMA = (
@@ -57,9 +66,21 @@ MYSQL_SCHEMA = (
         INDEX action_items_status (status, due_date, created_at DESC),
         INDEX action_items_meeting (meeting_id, created_at DESC)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    """CREATE TABLE IF NOT EXISTS action_tracking (
+        item_id VARCHAR(64) PRIMARY KEY, group_id VARCHAR(64) NOT NULL,
+        source_task_id VARCHAR(64) NOT NULL DEFAULT '', INDEX action_tracking_group(group_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
+    """CREATE TABLE IF NOT EXISTS action_progress (
+        event_id VARCHAR(64) PRIMARY KEY, item_id VARCHAR(64) NOT NULL, status VARCHAR(16) NOT NULL,
+        note TEXT NOT NULL, change_kind VARCHAR(32) NOT NULL, created_at DOUBLE NOT NULL,
+        INDEX action_progress_item(item_id, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin""",
 )
 
 ACTION_STATES = {"pending", "in_progress", "done"}
+ACTION_SELECT = ("SELECT a.*, COALESCE(t.group_id,a.item_id) AS group_id, "
+                 "COALESCE(t.source_task_id,'') AS source_task_id "
+                 "FROM action_items a LEFT JOIN action_tracking t ON a.item_id=t.item_id")
 _OWNER_PREFIX = re.compile(
     r"^(?:请|由)?([\u4e00-\u9fffA-Za-z0-9]{1,12}?(?:委员会|办公室|部门|小组|团队|中心|部|局|处|组|经理|主管))"
 )
@@ -215,8 +236,27 @@ class WorkspaceMetaStore:
 
     def delete_meeting_data(self, meeting_id: str) -> None:
         with self._connect() as db:
+            self._begin_write(db)
+            ids = db.execute("SELECT item_id FROM action_items WHERE meeting_id=?", (meeting_id,)).fetchall()
+            for row in ids:
+                db.execute("DELETE FROM action_progress WHERE item_id=?", (row["item_id"],))
+                db.execute("DELETE FROM action_tracking WHERE item_id=?", (row["item_id"],))
             db.execute("DELETE FROM meeting_meta WHERE meeting_id=?", (meeting_id,))
             db.execute("DELETE FROM action_items WHERE meeting_id=?", (meeting_id,))
+
+    def _begin_write(self, db):
+        if self.mysql_dsn:
+            db.begin_write()
+        else:
+            db.execute("BEGIN IMMEDIATE")
+
+    @staticmethod
+    def _event(db, item_id, status, note, kind):
+        db.execute("INSERT INTO action_progress (event_id,item_id,status,note,change_kind,created_at) VALUES (?,?,?,?,?,?)",
+                   (str(uuid.uuid4()), item_id, status, note, kind, time.time()))
+
+    def _get_action(self, db, item_id):
+        return db.execute(ACTION_SELECT + " WHERE a.item_id=?", (item_id,)).fetchone()
 
     @staticmethod
     def _serialize_action(row: Any) -> dict[str, Any]:
@@ -228,6 +268,8 @@ class WorkspaceMetaStore:
             "due_date": row["due_date"],
             "status": row["status"],
             "source_segments": [i for i in _parse_json_list(row["source_segments_json"]) if isinstance(i, int)],
+            "group_id": row["group_id"],
+            "source_task_id": row["source_task_id"] or None,
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
         }
@@ -262,8 +304,7 @@ class WorkspaceMetaStore:
             params.extend((pattern, pattern, pattern))
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         sql = (
-            "SELECT item_id, meeting_id, title, owner, due_date, status, source_segments_json, created_at, updated_at "
-            f"FROM action_items{where} ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END, "
+            ACTION_SELECT + f"{where} ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'in_progress' THEN 1 ELSE 2 END, "
             "CASE WHEN due_date='' THEN 1 ELSE 0 END, due_date ASC, updated_at DESC LIMIT ?"
         )
         params.append(limit)
@@ -280,6 +321,8 @@ class WorkspaceMetaStore:
         due_date: str = "",
         status: str = "pending",
         source_segments: Optional[list[int]] = None,
+        source_task_id: str = "",
+        related_item_id: Optional[str] = None,
     ) -> dict[str, Any]:
         cleaned_title = (title or "").strip()
         if not cleaned_title or len(cleaned_title) > 500:
@@ -293,6 +336,13 @@ class WorkspaceMetaStore:
         item_id = str(uuid.uuid4())
         now = time.time()
         with self._connect() as db:
+            self._begin_write(db)
+            group_id = item_id
+            if related_item_id:
+                related = self._get_action(db, related_item_id)
+                if not related:
+                    raise ValueError("related action not found")
+                group_id = related["group_id"]
             db.execute(
                 """INSERT INTO action_items
                    (item_id, meeting_id, title, owner, due_date, status, source_segments_json, created_at, updated_at)
@@ -300,17 +350,10 @@ class WorkspaceMetaStore:
                 (item_id, cleaned_meeting, cleaned_title, cleaned_owner, cleaned_due, status,
                  json.dumps(refs), now, now),
             )
-        return {
-            "item_id": item_id,
-            "meeting_id": cleaned_meeting,
-            "title": cleaned_title,
-            "owner": cleaned_owner,
-            "due_date": cleaned_due,
-            "status": status,
-            "source_segments": refs,
-            "created_at": now,
-            "updated_at": now,
-        }
+            db.execute("INSERT INTO action_tracking (item_id,group_id,source_task_id) VALUES (?,?,?)",
+                       (item_id, group_id, source_task_id if refs else ""))
+            self._event(db, item_id, status, "", "imported" if source_task_id else "created")
+            return self._serialize_action(self._get_action(db, item_id))
 
     def update_action(
         self,
@@ -320,13 +363,12 @@ class WorkspaceMetaStore:
         owner: Optional[str] = None,
         due_date: Optional[str] = None,
         status: Optional[str] = None,
+        progress_note: Optional[str] = None,
+        related_item_id: Optional[str] = None,
     ) -> Optional[dict[str, Any]]:
         with self._connect() as db:
-            row = db.execute(
-                """SELECT item_id, meeting_id, title, owner, due_date, status, source_segments_json, created_at, updated_at
-                   FROM action_items WHERE item_id=?""",
-                (item_id,),
-            ).fetchone()
+            self._begin_write(db)
+            row = self._get_action(db, item_id)
             if not row:
                 return None
             new_title = row["title"] if title is None else title.strip()
@@ -338,24 +380,45 @@ class WorkspaceMetaStore:
             if new_status not in ACTION_STATES:
                 raise ValueError("invalid action status")
             now = time.time()
+            note = (progress_note or "").strip()
+            if len(note) > 1000:
+                raise ValueError("progress note too long")
+            if not db.execute("SELECT item_id FROM action_tracking WHERE item_id=?", (item_id,)).fetchone():
+                db.execute("INSERT INTO action_tracking (item_id,group_id,source_task_id) VALUES (?,?,?)", (item_id, row["group_id"], ""))
+            if related_item_id:
+                if related_item_id == item_id:
+                    raise ValueError("cannot link an action to itself")
+                related = self._get_action(db, related_item_id)
+                if not related:
+                    raise ValueError("related action not found")
+                # Join the two tracking groups without modifying individual statuses.
+                if related["group_id"] != row["group_id"]:
+                    db.execute("UPDATE action_tracking SET group_id=? WHERE group_id=?",
+                               (related["group_id"], row["group_id"]))
+                    self._event(db, item_id, new_status, "", "linked")
+            title_changed = new_title != row["title"]
+            refs = "[]" if title_changed else row["source_segments_json"]
+            if title_changed:
+                db.execute("UPDATE action_tracking SET source_task_id='' WHERE item_id=?", (item_id,))
             db.execute(
-                """UPDATE action_items SET title=?, owner=?, due_date=?, status=?, updated_at=?
+                """UPDATE action_items SET title=?, owner=?, due_date=?, status=?, updated_at=?, source_segments_json=?
                    WHERE item_id=?""",
-                (new_title, new_owner, new_due, new_status, now, item_id),
+                (new_title, new_owner, new_due, new_status, now, refs, item_id),
             )
-            updated = db.execute(
-                """SELECT item_id, meeting_id, title, owner, due_date, status, source_segments_json, created_at, updated_at
-                   FROM action_items WHERE item_id=?""",
-                (item_id,),
-            ).fetchone()
+            if note or (new_title,new_owner,new_due,new_status) != (row["title"],row["owner"],row["due_date"],row["status"]):
+                self._event(db, item_id, new_status, note, "updated")
+            updated = self._get_action(db, item_id)
         return self._serialize_action(updated) if updated else None
 
     def delete_action(self, item_id: str) -> bool:
         with self._connect() as db:
+            self._begin_write(db)
+            db.execute("DELETE FROM action_progress WHERE item_id=?", (item_id,))
+            db.execute("DELETE FROM action_tracking WHERE item_id=?", (item_id,))
             result = db.execute("DELETE FROM action_items WHERE item_id=?", (item_id,))
             return result.rowcount > 0
 
-    def import_from_minutes(self, meeting_id: str, todo_rows: list[dict[str, Any]]) -> dict[str, Any]:
+    def import_from_minutes(self, meeting_id: str, todo_rows: list[dict[str, Any]], source_task_id: str = "") -> dict[str, Any]:
         existing = self.list_actions(meeting_id=meeting_id, limit=500)
         seen = {re.sub(r"\s+", "", row["title"]).casefold() for row in existing}
         added, skipped = [], 0
@@ -373,5 +436,45 @@ class WorkspaceMetaStore:
                 text[:500],
                 owner=_guess_owner(text),
                 source_segments=todo.get("segments") if isinstance(todo.get("segments"), list) else [],
+                source_task_id=source_task_id,
             ))
         return {"added": len(added), "skipped": skipped, "items": added}
+
+    def action_progress(self, item_id: str) -> Optional[dict[str, Any]]:
+        with self._connect() as db:
+            row = self._get_action(db, item_id)
+            if not row:
+                return None
+            members = db.execute(ACTION_SELECT + " WHERE COALESCE(t.group_id,a.item_id)=? ORDER BY a.created_at",
+                                 (row["group_id"],)).fetchall()
+            ids = [member["item_id"] for member in members]
+            placeholders = ",".join("?" for _ in ids)
+            events = db.execute(
+                f"SELECT * FROM action_progress WHERE item_id IN ({placeholders}) ORDER BY created_at DESC,event_id DESC LIMIT 100",
+                ids,
+            ).fetchall()
+        return {"items": [self._serialize_action(member) for member in members], "events": [dict(event) for event in events]}
+
+    def action_summary(self, today: str) -> dict[str, Any]:
+        today = _validate_due_date(today)
+        with self._connect() as db:
+            rows = db.execute(ACTION_SELECT + " ORDER BY a.created_at,a.item_id").fetchall()
+        def counts():
+            return {"total": 0, "pending": 0, "in_progress": 0, "done": 0, "overdue": 0}
+        total, owners, meetings, groups = counts(), {}, {}, {}
+        for row in rows:
+            owner, meeting = row["owner"], row["meeting_id"]
+            group = groups.setdefault(row["group_id"], {**counts(), "group_id":row["group_id"],
+                                                       "title":row["title"], "meeting_ids":set()})
+            if meeting:
+                group["meeting_ids"].add(meeting)
+            overdue = row["status"] != "done" and bool(row["due_date"]) and row["due_date"] < today
+            for target in (total, owners.setdefault(owner, counts()), meetings.setdefault(meeting, counts()), group):
+                target["total"] += 1
+                target[row["status"]] += 1
+                target["overdue"] += int(overdue)
+        linked = [dict(group, meeting_ids=sorted(group["meeting_ids"]))
+                  for group in groups.values() if len(group["meeting_ids"]) > 1]
+        return {"totals":total, "owners":[dict(value, owner=key) for key,value in sorted(owners.items())],
+                "meetings":[dict(value, meeting_id=key) for key,value in sorted(meetings.items())],
+                "linked_groups":sorted(linked, key=lambda value: (-value["overdue"], -value["total"], value["group_id"]))}

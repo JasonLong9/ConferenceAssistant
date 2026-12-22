@@ -82,6 +82,15 @@ def overview_section(question):
     return None
 
 
+def cross_overview_section(question):
+    """Recognize only general requests over a selected set of meetings."""
+    text = re.sub(r"[\s，。！!？?、]+", "", question)
+    text = re.sub(r"^(?:请帮我|帮我|请)?(?:分别|逐场|逐个)", "", text)
+    text = re.sub(r"(?:这|所选|上述)?(?:两|三|四|五|六|七|八|[2-8]|多|各)(?:场|次|个)?会议", "会议", text)
+    text = re.sub(r"(?:会后安排和待办事项|会后安排及待办事项|会后安排|后续安排|行动计划)$", "待办事项", text)
+    return overview_section(text)
+
+
 def _spread_overview(preferred, candidates, limit=7):
     """Keep representative items across the meeting, including its closing decisions."""
     if not candidates:

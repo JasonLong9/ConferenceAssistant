@@ -93,6 +93,7 @@ ROUTES = (
     ("PATCH", r"/api/agent/meetings/[^/]+", {"materials:write", "meetings:all"}),
     ("DELETE", r"/api/agent/meetings/[^/]+", {"materials:write", "meetings:all"}),
     ("GET", r"/api/actions", {"meetings:list", "meetings:all"}),
+    ("GET", r"/api/actions/(?:summary|[^/]+/progress)", {"meetings:list", "meetings:all"}),
     ("POST", r"/api/actions/import/[^/]+", {"materials:write", "tasks:read", "meetings:all"}),
     ("POST", r"/api/actions", {"materials:write", "meetings:all"}),
     ("PATCH", r"/api/actions/[^/]+", {"materials:write", "meetings:all"}),

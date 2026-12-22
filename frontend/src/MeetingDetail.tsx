@@ -293,8 +293,9 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
     if (index >= 0) jump(index);
   }
   useEffect(() => {
-    if (audioLocation?.line == null || task?.task_id !== audioLocation.taskId) return;
-    const index = segments.findIndex((segment) => segment.line_start === audioLocation.line);
+    if (!audioLocation || task?.task_id !== audioLocation.taskId) return;
+    const index = audioLocation.segmentIndex ?? (audioLocation.line != null
+      ? segments.findIndex((segment) => segment.line_start === audioLocation.line) : -1);
     if (index >= 0) jump(index);
   }, [result, audioLocation, task?.task_id]);
   function noteSources(indices: number[]) {

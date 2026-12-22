@@ -93,6 +93,9 @@ class QAWorkflow:
             if state.get("meeting_id") and any(d.get("meeting_id") != state["meeting_id"] for d in docs):
                 raise ValueError("retriever violated meeting scope")
             state["retrieval_results"] = [dict(doc) for doc in docs]
+            modes = sorted({d.get("retrieval_method") for d in docs if d.get("retrieval_method")})
+            if modes:
+                state["trace"][-1]["retrieval_mode"] = "+".join(modes)
             def signature(rows):
                 return [(d.get("chunk_id"), d.get("content"), d.get("meeting_id"),
                          d.get("source_version"), d.get("chunk_index"), d.get("source_type"))
@@ -223,6 +226,12 @@ class QAWorkflow:
                     combined = dict(joint_docs[0])
                     combined["chunk_id"] = "+".join(valid_ids)
                     combined["content"] = "\n\n".join(d.get("content", "") for d in joint_docs)
+                    if len({d.get("meeting_id") for d in joint_docs}) > 1:
+                        combined["content"] = "\n\n".join(
+                            f"会议 {d.get('meeting_name') or d.get('meeting_id')} (ID {d.get('meeting_id')}), "
+                            f"原文片段 {d.get('chunk_id')}:\n{d.get('content', '')}" for d in joint_docs)
+                        combined.update(meeting_id=None, meeting_name="多个会议", source_version=None,
+                                        source_type="multiple")
                     combined["chunk_index"] = None
                     joint_semantic = self.semantic_checker(state["question"], claim, combined)
                 except Exception as exc:

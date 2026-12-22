@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from .processing import AUDIO, INDEX_LEASE, RECORDING_PART_MAX_BYTES, LeaseLost, TaskStore, keep_lease
 from .service import RagService
-from .chunks import build_chunks
+from .chunks import build_chunks, digest
 from .media import PermanentProcessingError
 
 logger = logging.getLogger(__name__)
@@ -41,6 +41,7 @@ class QAHistoryItem(BaseModel):
 class AgentAskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=2000)
     meeting_id: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    meeting_ids: Optional[list[str]] = Field(default=None, min_length=1, max_length=8)
     task_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
     history: list[QAHistoryItem] = Field(default_factory=list, max_length=6)
 
@@ -70,6 +71,7 @@ class ActionCreateRequest(BaseModel):
     owner: str = Field(default="", max_length=120)
     due_date: str = Field(default="", max_length=32)
     status: str = Field(default="pending", max_length=16)
+    related_item_id: Optional[str] = Field(default=None, max_length=64)
 
 
 class ActionUpdateRequest(BaseModel):
@@ -77,6 +79,8 @@ class ActionUpdateRequest(BaseModel):
     owner: Optional[str] = Field(default=None, max_length=120)
     due_date: Optional[str] = Field(default=None, max_length=32)
     status: Optional[str] = Field(default=None, max_length=16)
+    related_item_id: Optional[str] = Field(default=None, max_length=64)
+    progress_note: Optional[str] = Field(default=None, max_length=1000)
 
 
 def _public_result(state: Dict[str, Any]) -> Dict[str, Any]:
@@ -122,6 +126,7 @@ def _public_result(state: Dict[str, Any]) -> Dict[str, Any]:
             "retrieved_chunk_ids": [d.get("chunk_id") for d in state.get("retrieval_results", [])],
             "retry_count": state.get("retry_count", 0),
             "trace": [{"node": x.get("node"), "action": x.get("action"), "top_k": x.get("top_k"),
+                       "retrieval_mode": x.get("retrieval_mode"),
                        "sufficient": x.get("sufficient")} for x in state.get("trace", [])]}
 
 
@@ -251,6 +256,19 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         if user:
             return user
         return "token" if getattr(http.state, "allowed_meetings", None) is not None else "anonymous"
+
+    def resolve_scope(http, meeting_id=None, meeting_ids=None, task_id=None):
+        allowed = getattr(http.state, "allowed_meetings", None)
+        targets = tuple(sorted(set(meeting_ids or [])))
+        if targets and (meeting_id or task_id):
+            raise HTTPException(status_code=422, detail="select either one meeting or multiple meetings")
+        if len(targets) > 8 or any(not value.strip() or len(value) > 200 or value != value.strip()
+                                   for value in targets):
+            raise HTTPException(status_code=422, detail="invalid meeting selection")
+        if allowed is not None and ((meeting_id and meeting_id not in allowed) or
+                                    any(target not in allowed for target in targets)):
+            raise HTTPException(status_code=404, detail="meeting not found")
+        return targets, ("@multi:" + digest(targets) if targets else (meeting_id or ""))
 
     @app.get("/api/agent/meetings/tags")
     async def list_meeting_tags():
@@ -426,7 +444,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             return await asyncio.to_thread(
                 meta_or_503().create_action,
                 body.meeting_id, body.title,
-                owner=body.owner, due_date=body.due_date, status=body.status,
+                owner=body.owner, due_date=body.due_date, status=body.status, related_item_id=body.related_item_id,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
@@ -443,8 +461,23 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         payload = display_minutes(json.loads(path.read_text(encoding="utf-8")))
         todos = (payload.get("minutes") or {}).get("待办") or []
         return await asyncio.to_thread(
-            meta_or_503().import_from_minutes, payload.get("meeting_id") or task["meeting_id"], todos
+            meta_or_503().import_from_minutes, payload.get("meeting_id") or task["meeting_id"], todos, task_id
         )
+
+    @app.get("/api/actions/summary")
+    async def action_summary(today: Optional[str] = Query(default=None, max_length=10)):
+        from datetime import date
+        try:
+            return await asyncio.to_thread(meta_or_503().action_summary, today or date.today().isoformat())
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
+
+    @app.get("/api/actions/{item_id}/progress")
+    async def action_progress(item_id: str):
+        result = await asyncio.to_thread(meta_or_503().action_progress, item_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="action item not found")
+        return result
 
     @app.patch("/api/actions/{item_id}")
     async def update_action(item_id: str, body: ActionUpdateRequest):
@@ -452,6 +485,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             updated = await asyncio.to_thread(
                 meta_or_503().update_action,
                 item_id, title=body.title, owner=body.owner, due_date=body.due_date, status=body.status,
+                related_item_id=body.related_item_id, progress_note=body.progress_note,
             )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc))
@@ -468,23 +502,28 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
     @app.get("/api/agent/history")
     async def get_history(http: Request,
                           meeting_id: Optional[str] = Query(default=None, max_length=200),
+                          meeting_ids: Optional[list[str]] = Query(default=None),
                           task_id: Optional[str] = Query(default=None, max_length=64),
                           limit: int = Query(default=50, ge=1, le=100)):
         if app.state.qa_history is None:
             return {"turns": []}
         scope = getattr(http.state, "allowed_meetings", None)
-        target = (meeting_id or "").strip()
-        if scope is not None and target and target not in scope:
-            raise HTTPException(status_code=404, detail="meeting not found")
+        _, target = resolve_scope(http, meeting_id, meeting_ids, task_id)
         turns = await asyncio.to_thread(app.state.qa_history.list_turns, current_user(http), target, limit=limit, task_id=task_id)
+        if scope is not None:
+            turns = [turn for turn in turns if all(s.get("meeting_id") in scope for s in turn["sources"])
+                     and all(mid in scope for mid in (turn.get("meeting_ids") or []))]
         return {"turns": turns}
 
     @app.delete("/api/agent/history", status_code=204)
     async def clear_history(http: Request, meeting_id: Optional[str] = Query(default=None, max_length=200),
+                            meeting_ids: Optional[list[str]] = Query(default=None),
                             task_id: Optional[str] = Query(default=None, max_length=64)):
         if app.state.qa_history is None:
             return
-        target = None if meeting_id is None else meeting_id.strip()
+        _, target = resolve_scope(http, meeting_id, meeting_ids, task_id)
+        if meeting_id is None and not meeting_ids:
+            target = None
         await asyncio.to_thread(app.state.qa_history.delete_turns, current_user(http), target, task_id=task_id)
 
     @app.delete("/api/agent/history/{turn_id}", status_code=204)
@@ -501,8 +540,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         if not question:
             raise HTTPException(status_code=422, detail="question must not be blank")
         scope = getattr(http.state, "allowed_meetings", None)
-        if scope is not None and request.meeting_id and request.meeting_id not in scope:
-            raise HTTPException(status_code=404, detail="meeting not found")
+        targets, history_key = resolve_scope(http, request.meeting_id, request.meeting_ids, request.task_id)
         selected = None
         if request.task_id:
             if not request.meeting_id or processing_store is None:
@@ -526,6 +564,31 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 from .real_agent import contextualize_question
                 effective_question = contextualize_question(client, question, history_payload)
             label = None
+            if targets:
+                names = {}
+                for mid in targets:
+                    row = service.db.execute("SELECT meeting_name FROM meetings WHERE meeting_id=?", (mid,)).fetchone()
+                    if row is None:
+                        raise HTTPException(status_code=404, detail="meeting not found")
+                    names[mid] = row['meeting_name'] if isinstance(row, dict) else row[0]
+                label = "所选会议（逐场核对，引用各自原文）：" + "；".join(f"{mid} / {name}" for mid, name in names.items())
+                from .minutes import cross_overview_section
+                section = cross_overview_section(effective_question)
+                if section and processing_store is not None:
+                    combined = {"status": "answered", "retrieval_results": [], "citation_checks": [],
+                                "evidence_reason": "meeting_minutes", "trace": [{"node": "overview", "retrieval_mode": "meeting_minutes"}]}
+                    answers = []
+                    for mid, name in names.items():
+                        overview = summarize_meeting(mid, section, can_open_audio)
+                        if overview is None:
+                            answers.append(f"{name}\n暂无可核对的{section}记录。")
+                            continue
+                        answers.append(f"{name}\n{overview['answer']}")
+                        combined["retrieval_results"].extend(dict(source, meeting_name=name) for source in overview["retrieval_results"])
+                        combined["citation_checks"].extend(overview["citation_checks"])
+                    if combined["citation_checks"]:
+                        combined["answer"] = "\n\n".join(answers)
+                        return combined, effective_question
             if request.meeting_id:
                 try:
                     row = service.db.execute("SELECT meeting_name FROM meetings WHERE meeting_id=?",
@@ -550,11 +613,15 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 corpus = VersionSearch(task["meeting_id"], name, task["task_id"],
                                        payload["segments"], audio_task, service)
                 graph = factory(corpus, client, scope_label=label + "; selected meeting version")
+            elif targets:
+                graph = make_graph(label, allowed_meeting_ids=frozenset(targets), selected_meeting_ids=targets)
             else:
                 graph = (graph_for(label) if scope is None else
                          make_graph(label, allowed_meeting_ids=scope))
             state = graph.invoke({"question": effective_question, "meeting_id": request.meeting_id,
                                   "retry_count": 0, "status": "running", "trace": []}, {"recursion_limit": 40})
+            if targets and any(doc.get("meeting_id") not in targets for doc in state.get("retrieval_results", [])):
+                raise RuntimeError("cross-meeting retrieval violated selection")
             if not selected and state.get("status") == "answered" and can_open_audio and processing_store is not None:
                 attach_audio_sources(state)
             return state, effective_question
@@ -564,12 +631,14 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             payload = _public_result(state)
             if request.task_id:
                 payload["task_id"] = request.task_id
+            if targets:
+                payload["meeting_ids"] = list(targets)
             if effective_question != question:
                 payload["effective_question"] = effective_question
             if app.state.qa_history is not None and payload["status"] in {"answered", "abstained"}:
                 try:
                     saved = await asyncio.to_thread(
-                        app.state.qa_history.save_turn, username, request.meeting_id or "", question, payload
+                        app.state.qa_history.save_turn, username, history_key, question, payload
                     )
                     payload["turn_id"] = saved["turn_id"]
                     payload["created_at"] = saved["created_at"]

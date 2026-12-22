@@ -46,7 +46,7 @@ ffprobe -version
 | `CONFERENCE_JWT_SECRET` | 本机生成的至少32字节随机密钥 |
 | `CONFERENCE_REDIS_URL` | 默认 `redis://127.0.0.1:6381/0`，留空禁用缓存 |
 | `CONFERENCE_RERANKER_MODEL` | 默认 `.rag-reranker-model/bge-reranker-base` |
-| `CONFERENCE_RETRIEVAL_MODE` | 可选 `vector`、`bm25`、`hybrid` 或 `rerank`，显式启动参数优先 |
+| `CONFERENCE_RETRIEVAL_MODE` | 可选 `vector`、`bm25`、`hybrid`、`rerank` 或 `adaptive`，显式启动参数优先 |
 | `CONFERENCE_RERANKER_THREADS` | 精排 CPU 线程数，默认至多4（本机对照验证比2线程更快） |
 | `CONFERENCE_ASR_LANGUAGE` | 中文会可设 `zh`，留空自动检测 |
 | `CONFERENCE_ASR_HOTWORDS` | 可选的本机领域术语、机构和姓名词表，不超过600字符 |
@@ -76,14 +76,14 @@ Set-Location ..
 
 ```powershell
 # 终端 A
-.\.venv-rag\Scripts\python.exe scripts/run_agent_api.py --data-dir .rag-milvus --retrieval hybrid --host 127.0.0.1 --port 8090
+.\.venv-rag\Scripts\python.exe scripts/run_agent_api.py --data-dir .rag-milvus --retrieval adaptive --host 127.0.0.1 --port 8090
 
 # 终端 B
 .\.venv-rag\Scripts\python.exe scripts/run_processing_worker.py
 ```
 
 访问 [http://127.0.0.1:8090/app/](http://127.0.0.1:8090/app/) 并使用上述本机账号登录。生产 API 需要实际的 MySQL DSN 和 Milvus URI。
-低时延启动示例使用 hybrid。需要精排时可使用 `--retrieval rerank`，加载已经准备的 ONNX 精排权重。两种模式的真实对照见 P1 评测报告。
+推荐使用 adaptive 按证据充分性扩大检索范围和启用本机 ONNX 精排。固定 hybrid 和 rerank 可用于对照实验。未配置精排模型时 adaptive 扩大混合检索范围。
 
 健康核验包括三个 Docker 容器的 healthcheck、网页 HTTP 200、登录、上传一段测试音频，直到处理成功且索引就绪，再检查问答原文和录音定位。服务可通过各终端的 Ctrl+C 正常停止。重启前应检查任务进度，避免影响正在执行的会议。
 

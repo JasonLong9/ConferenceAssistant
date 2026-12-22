@@ -20,6 +20,34 @@ class FakeClient:
 
 
 class RealAdapterTests(unittest.TestCase):
+    def test_adaptive_cross_meeting_retrieval_balances_and_escalates(self):
+        calls = []
+        first = dict(self.docs()[0], meeting_name="会议一", content="会议一报告")
+        second = dict(first, meeting_id="m2", meeting_name="会议二", chunk_id="c2", content="会议二计划")
+        class Service:
+            retrieval = "adaptive"
+            reranker = object()
+
+            def search(self, question, meeting_id, top_k, *, allowed_meeting_ids, mode):
+                calls.append((meeting_id, allowed_meeting_ids, mode))
+                result = first if meeting_id == "m1" else second
+                return [dict(result, retrieval_method=mode)]
+
+        client = FakeClient([{"sufficient": False, "retryable": True},
+                             {"sufficient": True, "retryable": False},
+                             {"answer": "报告和计划", "claims": [{"text": "报告和计划", "citations": ["c1", "c2"]}]},
+                             {"supported": True}])
+        scope = frozenset({"m1", "m2"})
+        graph = build_real_graph(Service(), client, initial_top_k=2, max_retries=1,
+                                 allowed_meeting_ids=scope, selected_meeting_ids=("m1", "m2"))
+        result = graph.invoke({"question": "两场会议的内容是什么？", "meeting_id": None, "trace": [], "retry_count": 0})
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(calls, [("m1", scope, "hybrid"), ("m2", scope, "hybrid"),
+                                 ("m1", scope, "rerank"), ("m2", scope, "rerank")])
+        self.assertEqual(set(result["citations"]), {"c1", "c2"})
+        self.assertIn("会议一", client.calls[-1][1])
+        self.assertIn("会议二", client.calls[-1][1])
+
     def test_multi_question_retrieval_preserves_subject_and_concrete_scope(self):
         question = "市场部之后要开展什么调查、拓展哪些销售渠道？请引用原文。"
         self.assertEqual(_retrieval_queries(question), [question, "市场部之后要开展什么调查", "市场部拓展哪些销售渠道"])

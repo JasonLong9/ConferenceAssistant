@@ -27,7 +27,7 @@ type Source = {
   line_start?: number;
   line_end?: number;
 };
-export type AudioLocation = { taskId: string; start?: number; line?: number };
+export type AudioLocation = { taskId: string; start?: number; line?: number; segmentIndex?: number };
 export type Answer = {
   status: string;
   answer: string;
@@ -41,6 +41,7 @@ export type Answer = {
 export type Turn = {
   turn_id: string;
   meeting_id: string;
+  meeting_ids?: string[] | null;
   task_id?: string | null;
   question: string;
   status: string;
@@ -79,8 +80,21 @@ export type ActionItem = {
   due_date: string;
   status: string;
   source_segments: number[];
+  source_task_id?: string | null;
+  group_id?: string;
   created_at: number;
   updated_at: number;
+};
+export type ActionCounts = { total: number; pending: number; in_progress: number; done: number; overdue: number };
+export type ActionSummary = {
+  totals: ActionCounts;
+  owners: (ActionCounts & { owner: string })[];
+  meetings: (ActionCounts & { meeting_id: string })[];
+  linked_groups: (ActionCounts & { group_id: string; title: string; meeting_ids: string[] })[];
+};
+export type ActionProgress = {
+  items: ActionItem[];
+  events: { event_id: string; item_id: string; status: string; note: string; change_kind: string; created_at: number }[];
 };
 
 const SESSION_KEY = "ca.session.v1";
@@ -196,13 +210,28 @@ export function useWorkspace() {
 
   const [meeting, setMeetingValue] = useState("");
   const [qaTaskId, setQaTaskId] = useState("");
+  const [qaMeetingIds, setQaMeetingIdsValue] = useState<string[]>([]);
   function setMeeting(id: string, taskId = "") {
-    if (id === meeting && taskId === qaTaskId) return;
+    if (id === meeting && taskId === qaTaskId && !qaMeetingIds.length) return;
     askRequest.current?.abort();
     historyRequest.current?.abort();
     setAsking(false);
     setMeetingValue(id);
     setQaTaskId(taskId);
+    setQaMeetingIdsValue([]);
+    setTurns([]);
+    setAnswer(undefined);
+    setAnswerQuestion("");
+  }
+  function setQaMeetingIds(ids: string[]) {
+    const selection = [...new Set(ids)].sort();
+    if (!meeting && !qaTaskId && selection.join("\0") === qaMeetingIds.join("\0")) return;
+    askRequest.current?.abort();
+    historyRequest.current?.abort();
+    setAsking(false);
+    setMeetingValue("");
+    setQaTaskId("");
+    setQaMeetingIdsValue(selection);
     setTurns([]);
     setAnswer(undefined);
     setAnswerQuestion("");
@@ -218,6 +247,7 @@ export function useWorkspace() {
   const [dateTo, setDateTo] = useState("");
   const [allTags, setAllTags] = useState<string[]>([]);
   const [actions, setActions] = useState<ActionItem[]>([]);
+  const [actionSummary, setActionSummary] = useState<ActionSummary>();
   const [loadingActions, setLoadingActions] = useState(false);
   const [nextMeetingCursor, setNextMeetingCursor] = useState<string | null>(null);
   const [loadingMeetings, setLoadingMeetings] = useState(false);
@@ -354,8 +384,14 @@ export function useWorkspace() {
     if (!access || scoped) return;
     setLoadingActions(true);
     try {
-      const result = await readJson<{ items: ActionItem[] }>(await request("/api/actions"));
+      const now = new Date();
+      const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+      const [result, summary] = await Promise.all([
+        request("/api/actions?limit=500").then(readJson<{ items: ActionItem[] }>),
+        request(`/api/actions/summary?today=${today}`).then(readJson<ActionSummary>),
+      ]);
       setActions(result.items || []);
+      setActionSummary(summary);
     } catch {
       // Non-blocking.
     } finally {
@@ -408,7 +444,7 @@ export function useWorkspace() {
     }
   }
 
-  async function loadHistory(scope: string, taskId: string) {
+  async function loadHistory(scope: string, taskId: string, meetingIds: string[]) {
     if (!access) return;
     historyRequest.current?.abort();
     const controller = new AbortController();
@@ -418,6 +454,7 @@ export function useWorkspace() {
       const params = new URLSearchParams({ limit: "50" });
       params.set("task_id", taskId);
       if (scope.trim()) params.set("meeting_id", scope.trim());
+      meetingIds.forEach((id) => params.append("meeting_ids", id));
       const result = await readJson<{ turns: Turn[] }>(
         await request(`/api/agent/history?${params}`, { signal: controller.signal }),
       );
@@ -518,9 +555,9 @@ export function useWorkspace() {
   }, [access, token, scoped]);
 
   useEffect(() => {
-    if (access) void loadHistory(meeting, qaTaskId);
+    if (access) void loadHistory(meeting, qaTaskId, qaMeetingIds);
     return () => historyRequest.current?.abort();
-  }, [access, token, meeting, qaTaskId]);
+  }, [access, token, meeting, qaTaskId, qaMeetingIds]);
 
   async function login(byToken: boolean, local?: { username: string; password: string }) {
     if (signing) return;
@@ -600,6 +637,7 @@ export function useWorkspace() {
     setMeetings([]);
     setAllMeetings([]);
     setActions([]);
+    setActionSummary(undefined);
     setAllTags([]);
     setArchivedFilter("active");
     setStarredOnly(false);
@@ -896,7 +934,8 @@ export function useWorkspace() {
     setAnswerQuestion(trimmed);
     setAskedMeeting(scope);
     const history = turns
-      .filter((turn) => turn.meeting_id === scope && (turn.task_id || "") === qaTaskId && turn.status === "answered" && turn.answer)
+      .filter((turn) => turn.meeting_id === scope && (turn.task_id || "") === qaTaskId &&
+        (turn.meeting_ids || []).join("\0") === qaMeetingIds.join("\0") && turn.status === "answered" && turn.answer)
       .slice(-4)
       .map((turn) => ({ question: turn.question, answer: turn.answer.slice(0, 1200) }));
     try {
@@ -905,7 +944,8 @@ export function useWorkspace() {
           signal: controller.signal,
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ question: trimmed, meeting_id: scope || null, task_id: qaTaskId || null, history }),
+          body: JSON.stringify({ question: trimmed, meeting_id: scope || null, task_id: qaTaskId || null,
+            meeting_ids: qaMeetingIds.length ? qaMeetingIds : null, history }),
         }),
       );
       if (!controller.signal.aborted) {
@@ -913,6 +953,7 @@ export function useWorkspace() {
         const turn: Turn = {
           turn_id: result.turn_id || `local-${Date.now()}`,
           meeting_id: scope,
+          meeting_ids: qaMeetingIds,
           task_id: qaTaskId || null,
           question: trimmed,
           status: result.status,
@@ -935,6 +976,7 @@ export function useWorkspace() {
           {
             turn_id: `err-${Date.now()}`,
             meeting_id: scope,
+            meeting_ids: qaMeetingIds,
             task_id: qaTaskId || null,
             question: trimmed,
             status: "error",
@@ -946,7 +988,7 @@ export function useWorkspace() {
         ]);
       }
     } finally {
-      setAsking(false);
+      if (askRequest.current === controller) setAsking(false);
     }
   }
 
@@ -967,6 +1009,7 @@ export function useWorkspace() {
   async function clearHistory() {
     try {
       const params = new URLSearchParams({ meeting_id: meeting.trim(), task_id: qaTaskId });
+      qaMeetingIds.forEach((id) => params.append("meeting_ids", id));
       const res = await request(`/api/agent/history?${params}`, { method: "DELETE" });
       if (!res.ok) await readJson(res);
       setTurns([]);
@@ -1033,6 +1076,7 @@ export function useWorkspace() {
     owner: string;
     due_date: string;
     status: string;
+    related_item_id?: string;
   }) {
     const created = await readJson<ActionItem>(
       await request("/api/actions", {
@@ -1042,12 +1086,13 @@ export function useWorkspace() {
       }),
     );
     setActions((previous) => [created, ...previous]);
+    await loadActions();
     return created;
   }
 
   async function updateAction(
     itemId: string,
-    patch: { title?: string; owner?: string; due_date?: string; status?: string },
+    patch: { title?: string; owner?: string; due_date?: string; status?: string; progress_note?: string; related_item_id?: string },
   ) {
     const updated = await readJson<ActionItem>(
       await request(`/api/actions/${encodeURIComponent(itemId)}`, {
@@ -1057,6 +1102,7 @@ export function useWorkspace() {
       }),
     );
     setActions((previous) => previous.map((item) => (item.item_id === itemId ? updated : item)));
+    await loadActions();
     return updated;
   }
 
@@ -1064,6 +1110,7 @@ export function useWorkspace() {
     const res = await request(`/api/actions/${encodeURIComponent(itemId)}`, { method: "DELETE" });
     if (!res.ok && res.status !== 204) await readJson(res);
     setActions((previous) => previous.filter((item) => item.item_id !== itemId));
+    await loadActions();
   }
 
   async function importActionsFromTask(targetTaskId: string) {
@@ -1071,7 +1118,11 @@ export function useWorkspace() {
       await request(`/api/actions/import/${encodeURIComponent(targetTaskId)}`, { method: "POST" }),
     );
     if (result.items?.length) setActions((previous) => [...result.items, ...previous]);
+    await loadActions();
     return result;
+  }
+  async function getActionProgress(itemId: string) {
+    return readJson<ActionProgress>(await request(`/api/actions/${encodeURIComponent(itemId)}/progress`));
   }
 
   async function deleteMeeting(meetingId: string) {
@@ -1087,6 +1138,8 @@ export function useWorkspace() {
       setTurns([]);
       setAnswer(undefined);
     }
+    if (qaMeetingIds.includes(meetingId)) setQaMeetingIds(qaMeetingIds.filter((id) => id !== meetingId));
+    void loadActions();
     void loadRecentTasks(false);
     void loadTags();
   }
@@ -1194,6 +1247,8 @@ export function useWorkspace() {
     meeting,
     setMeeting,
     qaTaskId,
+    qaMeetingIds,
+    setQaMeetingIds,
     meetings,
     allMeetings,
     renameMeeting,
@@ -1211,6 +1266,8 @@ export function useWorkspace() {
     setDateTo,
     allTags,
     actions,
+    actionSummary,
+    getActionProgress,
     loadingActions,
     loadActions,
     createAction,

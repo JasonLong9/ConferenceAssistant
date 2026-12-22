@@ -41,6 +41,30 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(self.client.post('/api/agent/ask', json={'question': ' '}).status_code, 422)
         self.assertEqual(self.client.post('/api/agent/ask', json={'question': '问题', 'meeting_id': 'missing'}).status_code, 404)
 
+    def test_cross_meeting_selection_history_and_grants(self):
+        import tempfile
+        from pathlib import Path
+        from meeting_rag.qa_history import QAHistoryStore
+
+        with tempfile.TemporaryDirectory() as tmp:
+            history = QAHistoryStore(Path(tmp) / 'qa.sqlite3')
+            api = TestClient(create_agent_app(self.service, object(),
+                graph_factory=lambda *args, **kwargs: FakeGraph(), qa_history=history,
+                access_tokens={'full': None, 'limited': ['m1']}))
+            headers = {'Authorization': 'Bearer full'}
+            payload = {'question': '两场会议讨论了什么', 'meeting_ids': ['m2', 'm1']}
+            denied = api.post('/api/agent/ask', json=payload, headers={'Authorization': 'Bearer limited'})
+            self.assertEqual(denied.status_code, 404)
+            answer = api.post('/api/agent/ask', json=payload, headers=headers)
+            self.assertEqual(answer.status_code, 200)
+            self.assertEqual(answer.json()['meeting_ids'], ['m1', 'm2'])
+            route = '/api/agent/history?meeting_ids=m1&meeting_ids=m2'
+            self.assertEqual(len(api.get(route, headers=headers).json()['turns']), 1)
+            self.assertEqual(api.get('/api/agent/history?meeting_id=m1', headers=headers).json()['turns'], [])
+            self.assertEqual(api.post('/api/agent/ask', json=dict(payload, meeting_id='m1'), headers=headers).status_code, 422)
+            self.assertEqual(history.delete_meeting('m2'), 1)
+            self.assertEqual(api.get(route, headers=headers).json()['turns'], [])
+
     def test_page_exists(self):
         response = self.client.get('/api/agent')
         self.assertEqual(response.status_code, 200)
@@ -208,8 +232,8 @@ class FakeDB:
     def execute(self, sql, params=()):
         meeting = params[0] if params else None
         if 'meeting_name' in sql:
-            return FakeCursor(FakeRow(('测试会议',)) if meeting == 'm1' else None)
-        return FakeCursor(FakeRow((1,)) if meeting == 'm1' else None)
+            return FakeCursor(FakeRow(('测试会议',)) if meeting in {'m1', 'm2'} else None)
+        return FakeCursor(FakeRow((1,)) if meeting in {'m1', 'm2'} else None)
 
 
 class FakeRow:

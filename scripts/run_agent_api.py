@@ -26,7 +26,7 @@ def main():
     parser.add_argument('--processing-storage', default='.conferenceassistant/storage')
     parser.add_argument('--model-mode', choices=('public', 'private', *PROVIDERS))
     parser.add_argument('--model-url')
-    parser.add_argument('--retrieval', choices=('vector', 'bm25', 'hybrid', 'rerank'))
+    parser.add_argument('--retrieval', choices=('vector', 'bm25', 'hybrid', 'rerank', 'adaptive'))
     parser.add_argument('--reranker-model', help='local ONNX reranker directory; required for rerank mode')
     parser.add_argument('--milvus-uri', help='optional Milvus endpoint')
     parser.add_argument('--milvus-namespace', help='stable collection namespace for this data directory')
@@ -41,8 +41,8 @@ def main():
     args.milvus_uri = args.milvus_uri or os.getenv('CONFERENCE_MILVUS_URI')
     args.milvus_namespace = args.milvus_namespace or os.getenv('CONFERENCE_MILVUS_NAMESPACE')
     args.reranker_model = args.reranker_model or os.getenv('CONFERENCE_RERANKER_MODEL')
-    retrieval = args.retrieval or os.getenv('CONFERENCE_RETRIEVAL_MODE') or ('rerank' if args.reranker_model else 'hybrid')
-    if retrieval not in ('vector', 'bm25', 'hybrid', 'rerank'):
+    retrieval = args.retrieval or os.getenv('CONFERENCE_RETRIEVAL_MODE') or ('adaptive' if args.reranker_model else 'hybrid')
+    if retrieval not in ('vector', 'bm25', 'hybrid', 'rerank', 'adaptive'):
         parser.error('invalid CONFERENCE_RETRIEVAL_MODE')
     if retrieval == 'rerank' and not args.reranker_model:
         parser.error('--retrieval rerank requires --reranker-model')
@@ -71,7 +71,7 @@ def main():
     from meeting_rag.reranker import OnnxReranker
     default_threads = min(4, os.cpu_count() or 2)
     reranker = (OnnxReranker(args.reranker_model, threads=int(os.getenv('CONFERENCE_RERANKER_THREADS', str(default_threads))))
-                if retrieval == 'rerank' else None)
+                if retrieval in ('rerank', 'adaptive') and args.reranker_model else None)
     redis_url = os.getenv('CONFERENCE_REDIS_URL', '').strip()
     with ExitStack() as cleanup:
         cache = None

@@ -1426,6 +1426,10 @@ details p {
   font-size: 12px;
   color: #b7791f;
 }
+.cross-action-summary {
+  margin-bottom: 20px;
+  padding: 20px;
+}
 @media (max-width: 640px) {
   .two-col {
     grid-template-columns: minmax(0, 1fr);

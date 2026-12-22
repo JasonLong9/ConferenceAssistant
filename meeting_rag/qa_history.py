@@ -88,7 +88,9 @@ class QAHistoryStore:
         # Keep the existing schema and remain compatible with earlier rows
         # containing a plain list of sources.
         task_id = result.get("task_id")
-        sources_json = json.dumps({"sources": sources, "task_id": task_id} if task_id else sources,
+        meeting_ids = result.get("meeting_ids")
+        sources_json = json.dumps({"sources": sources, "task_id": task_id, "meeting_ids": meeting_ids}
+                                  if task_id or meeting_ids else sources,
                                   ensure_ascii=False)
         with self._connect() as db:
             db.execute(
@@ -99,12 +101,13 @@ class QAHistoryStore:
             )
         return {
             "turn_id": turn_id,
-            "meeting_id": scope,
+            "meeting_id": "" if meeting_ids else scope,
             "question": question,
             "status": status,
             "answer": answer,
             "sources": sources,
             "task_id": task_id,
+            "meeting_ids": meeting_ids,
             "evidence_reason": evidence_reason,
             "created_at": created_at,
         }
@@ -138,11 +141,13 @@ class QAHistoryStore:
             except (TypeError, ValueError):
                 sources = []
             task_id = sources.get("task_id") if isinstance(sources, dict) else None
+            meeting_ids = sources.get("meeting_ids") if isinstance(sources, dict) else None
             if isinstance(sources, dict):
                 sources = sources.get("sources", [])
             turns.append({
                 "turn_id": row["turn_id"],
-                "meeting_id": row["meeting_id"],
+                "meeting_id": "" if meeting_ids else row["meeting_id"],
+                "meeting_ids": meeting_ids,
                 "question": row["question"],
                 "status": row["status"],
                 "answer": row["answer"],
@@ -175,6 +180,17 @@ class QAHistoryStore:
             return result.rowcount
 
     def delete_meeting(self, meeting_id: str) -> int:
+        meeting_id = meeting_id.strip()
         with self._connect() as db:
-            result = db.execute("DELETE FROM qa_turns WHERE meeting_id=?", (meeting_id.strip(),))
-            return result.rowcount
+            removed = db.execute("DELETE FROM qa_turns WHERE meeting_id=?", (meeting_id,)).rowcount
+            rows = db.execute("SELECT turn_id,sources_json FROM qa_turns WHERE meeting_id='' OR meeting_id LIKE ?", ("@multi:%",)).fetchall()
+            for row in rows:
+                try:
+                    payload = json.loads(row["sources_json"] or "[]")
+                except (TypeError, ValueError):
+                    continue
+                selection = (payload.get("meeting_ids") or []) if isinstance(payload, dict) else []
+                sources = (payload.get("sources") or []) if isinstance(payload, dict) else payload
+                if meeting_id in selection or any(source.get("meeting_id") == meeting_id for source in sources):
+                    removed += db.execute("DELETE FROM qa_turns WHERE turn_id=?", (row["turn_id"],)).rowcount
+            return removed

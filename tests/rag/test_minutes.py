@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 from fastapi.testclient import TestClient
 from meeting_rag.agent_api import create_agent_app
 from meeting_rag.minutes import (_extract_batch, _review_resolutions, _verify_resolution_group, generate, local_highlights,
-                                 overview_answer, overview_section, summarize)
+                                 cross_overview_section, overview_answer, overview_section, summarize)
 from meeting_rag.processing import TaskStore, MaterialProcessor, run_worker
 
 
@@ -227,6 +227,9 @@ class BatchMinutesTests(unittest.TestCase):
         self.assertIsNone(overview_section("会议决定采购六千吨远洋货轮了吗"))
         self.assertIsNone(overview_section("市场部接下来要做什么"))
         self.assertIsNone(overview_section("总结会议上小王关于预算的建议"))
+        self.assertEqual(cross_overview_section("分别总结这两场会议的会后安排和待办事项。"), "待办")
+        self.assertEqual(cross_overview_section("逐场总结所选三场会议的决定"), "决定")
+        self.assertIsNone(cross_overview_section("两场会议市场部都有哪些待办事项？"))
         state = overview_answer("m", rows, notes, "要点", "task")
         self.assertEqual(state["status"], "answered")
         self.assertEqual([(row["start_time"], row["end_time"], row["audio_task_id"])

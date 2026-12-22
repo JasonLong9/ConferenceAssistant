@@ -147,7 +147,7 @@ def _evidence(docs: List[Dict[str, Any]]) -> str:
     header = ("Retrieved excerpts do not establish that the full source was examined. "
               "Do not infer that an event never occurred from its absence here.")
     return header + "\n\n" + "\n\n".join(
-        f"[retrieval_rank={i}] chunk_id={d.get('chunk_id')} meeting_id={d.get('meeting_id')} "
+        f"[retrieval_rank={i}] chunk_id={d.get('chunk_id')} meeting_id={d.get('meeting_id')} meeting_name={d.get('meeting_name')} "
         f"source_version={d.get('source_version')} chunk_index={d.get('chunk_index')} "
         f"source_type={d.get('source_type')} speaker_id={d.get('speaker_id')} "
         f"chunk_time_seconds={d.get('start_time')}..{d.get('end_time')}\n"
@@ -169,6 +169,7 @@ def make_real_adapters(client: ChatClient, *, scope_label: Optional[str] = None)
             "问追责方式时，只要原文明确说明责任到人等实际措施，即使没有完整制度流程，也可 partial=true；若仍可能遗漏后续补充或文件要求，retryable=true。"
             "仅有相关话题但没有能够直接回答的事实时 partial=false。"
             "问题包含多个子问或要求列举多个部门/渠道时，只要当前资料仍缺任意一部分，sufficient 必须为 false 并优先 retryable=true。"
+            "跨会议比较或者要求逐场列举时，分别核对每场所问的事实。只找到其中一场的资料属于部分证据；不能因一个会议有答案就认为全部已回答。"
             "不得用外部常识补全信息；已有同一议题的讨论但缺少最后结论时，扩大检索可能有帮助。"
             "示例资料只说下周复盘，问题问预算金额时输出 "
             '{"sufficient": false, "partial": false, "reason": "资料未给出预算金额", "retryable": false}。'
@@ -200,10 +201,12 @@ def make_real_adapters(client: ChatClient, *, scope_label: Optional[str] = None)
             "即使问题部分缺失，也要回答可直接确认的部分；不要改成整题拒答。"
             "多项问题仅提取能被直接支持的项。每条主张必须原子化；跨多证据的答案拆分为各证据能直接支持的主张。"
             "问题要求列举、分别或哪些事项时，先逐项检查资料中明确出现的对象及其安排；"
+            "跨会议回答必须在每条事实中注明所属会议名称，使用各自的引用；不同会议的责任人、时间、决定不得混合。"
             "同一段中多个并列对象分别生成主张，保留明确列举的渠道、对象或措施，不能只回答其中最详细的一项。"
             "原文的片段内换行也可能截断词语，按连续上下文理解，例如‘市场\\n部’是一个部门。"
             "并列安排中某项只有简短说明时，引用其明确说明即可，避免因细节不齐而遗漏这一项。"
             "对于已确认决定、投票和明确交办，核对结果、数字、对象、责任方、范围及期限；只保留原文支持且问题要求的信息，避免重复叙述同一结论。"
+            "同一议题有多个地点、方案或意见时，按原文时间区分现状、建议及最终确定的执行安排；优先回答用户所问的最终安排，不能把不同方案混成一个决定。"
             "若同一事实或部门名称跨两个相邻 chunk 切分（例如上一片末尾出现‘市场’、下一片开头出现‘部’），必须在同一个 claim 的 citations 中同时引用这两片，确保语义核验能看到完整句子。"
             "示例：若问题是复盘安排，且唯一资料为 example_review：下周二复盘，则输出 "
             '{"answer":"复盘安排在下周二。","claims":[{"text":"复盘安排在下周二。","citations":["example_review"]}]}。'
@@ -326,7 +329,7 @@ def _retrieval_queries(question):
     clauses = [part.strip().rstrip("。！!") for part in re.split(r"[，,、；;？?]|以及|并且|同时", question) if part.strip()]
     if clauses and re.fullmatch(r"(?:请)?(?:引用(?:对应)?原文|给出依据|注明出处|附上引用|附原文)", clauses[-1]):
         clauses.pop()
-    interrogative = re.compile(r"什么|哪些|哪[个几种项位]|谁|何时|什么时候|如何|怎么|是否|有没有|多少")
+    interrogative = re.compile(r"什么|哪些|哪[个几种项位里儿]|谁|何时|什么时候|如何|怎么|是否|有没有|多少")
     if not 2 <= len(clauses) <= 4 or not all(interrogative.search(part) for part in clauses):
         return [question]
     entity = re.compile(r"^(?:请问|请|会议中|本次会议中|这场会议中)?"
@@ -334,7 +337,7 @@ def _retrieval_queries(question):
     subject = entity.match(clauses[0])
     queries = [question, clauses[0]]
     for clause in clauses[1:]:
-        if subject and not entity.match(clause):
+        if subject and not entity.match(clause) and "会议" not in clause:
             clause = subject.group(1) + clause
         queries.append(clause)
     return list(dict.fromkeys(queries))
@@ -342,15 +345,56 @@ def _retrieval_queries(question):
 
 def build_real_graph(service: RagService, client: ChatClient, *, initial_top_k: int = 3,
                      max_retries: int = 2, scope_label: Optional[str] = None,
-                     allowed_meeting_ids=None, context_retriever=None, boundary_expander=None):
+                     allowed_meeting_ids=None, context_retriever=None, boundary_expander=None,
+                     selected_meeting_ids=None):
     evidence_checker, generator, semantic_checker = make_real_adapters(client, scope_label=scope_label)
+    if selected_meeting_ids:
+        # The per-meeting evidence budget is capped at six. Once it reaches
+        # that cap, another increase would rerun identical retrieval calls.
+        budget_retries = max(1, 5 * len(selected_meeting_ids) // (2 * initial_top_k))
+        max_retries = min(max_retries, budget_retries)
     def retrieve(question, meeting_id, top_k):
-        def search(query, limit):
-            if allowed_meeting_ids is None:
-                return service.search(query, meeting_id, limit)
-            return service.search(query, meeting_id, limit, allowed_meeting_ids=allowed_meeting_ids)
+        adaptive = getattr(service, "retrieval", None) == "adaptive"
+        mode = ("rerank" if top_k > initial_top_k and getattr(service, "reranker", None) is not None
+                else "hybrid") if adaptive else None
+        def search(query, limit, target=meeting_id):
+            kwargs = {}
+            if allowed_meeting_ids is not None:
+                kwargs["allowed_meeting_ids"] = allowed_meeting_ids
+            if mode:
+                kwargs["mode"] = mode
+            return service.search(query, target, limit, **kwargs)
 
         queries = _retrieval_queries(question)
+        if selected_meeting_ids and meeting_id is None:
+            # Allocate a comparable evidence budget to each selected meeting,
+            # then interleave ranks. A longer meeting cannot consume the whole prompt.
+            targets = tuple(selected_meeting_ids)
+            per_meeting = max(2, min(6, (top_k * 2 + len(targets) - 1) // len(targets)))
+            groups = []
+            for target in targets:
+                ranked = [search(query, per_meeting, target) for query in queries[:3]]
+                merged = {}
+                versions = {}
+                for rank in zip_longest(*ranked):
+                    for row in rank:
+                        if row is not None and row.get("meeting_id") == target:
+                            key, version = row.get("source_type"), row.get("source_version")
+                            if version is not None and versions.setdefault(key, version) != version:
+                                continue
+                            merged.setdefault(row["chunk_id"], row)
+                docs = list(merged.values())[:per_meeting]
+                if context_retriever:
+                    for row in context_retriever(question, target)[:2]:
+                        key, version = row.get("source_type"), row.get("source_version")
+                        if version is not None and versions.setdefault(key, version) != version:
+                            continue
+                        if row.get("meeting_id") == target and row["chunk_id"] not in {doc["chunk_id"] for doc in docs}:
+                            docs.append(row)
+                if boundary_expander:
+                    docs = boundary_expander(docs, target, max_extra=2)
+                groups.append(docs[:per_meeting + 2])
+            return [row for rank in zip_longest(*groups) for row in rank if row is not None]
         docs = search(queries[0], top_k)
         if len(queries) > 1:
             groups = [docs]

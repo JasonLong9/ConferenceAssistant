@@ -149,6 +149,36 @@ class WorkspaceFeaturesTests(unittest.TestCase):
         self.api.patch("/api/agent/meetings/m2/meta", json={"archived": True, "tags": ["归档标签"]})
         self.assertIn("归档标签", self.api.get("/api/agent/meetings/tags").json()["tags"])
 
+    def test_cross_meeting_action_progress_and_evidence_version(self):
+        tid, _ = self._seed_task_result("m1")
+        first = self.api.post(f"/api/actions/import/{tid}").json()["items"][0]
+        self.assertEqual(first["source_task_id"], tid)
+        second = self.api.post("/api/actions", json={"meeting_id": "m2", "title": "复查报告",
+                               "owner": "市场部", "related_item_id": first["item_id"], "due_date": "2026-01-01"}).json()
+        self.assertEqual(first["group_id"], second["group_id"])
+        group = self.api.get("/api/actions/summary?today=2026-01-02").json()["linked_groups"][0]
+        self.assertEqual((group["meeting_ids"], group["overdue"], group["pending"]), (["m1", "m2"], 1, 2))
+        response = self.api.patch(f"/api/actions/{second['item_id']}", json={"status": "done", "progress_note": "已复查"})
+        self.assertEqual(response.status_code, 200)
+        progress = self.api.get(f"/api/actions/{first['item_id']}/progress").json()
+        self.assertEqual(len(progress["items"]), 2)
+        self.assertEqual(progress["events"][0]["note"], "已复查")
+        edited = self.api.patch(f"/api/actions/{first['item_id']}", json={"title": "人工改写"}).json()
+        self.assertEqual((edited["source_task_id"], edited["source_segments"]), (None, []))
+        self.api.delete(f"/api/actions/{second['item_id']}")
+        self.assertEqual(self.api.get("/api/actions/summary").json()["linked_groups"], [])
+
+    def test_cross_meeting_overview_uses_each_original_version(self):
+        first, _ = self._seed_task_result("m1")
+        second, _ = self._seed_task_result("m2")
+        response = self.api.post("/api/agent/ask", json={"meeting_ids": ["m2", "m1"],
+                                 "question": "分别总结这两场会议的会后安排和待办事项。"})
+        self.assertEqual(response.status_code, 200)
+        answer = response.json()
+        self.assertEqual(answer["status"], "answered")
+        self.assertEqual({(source["meeting_id"], source["task_id"]) for source in answer["sources"]},
+                         {("m1", first), ("m2", second)})
+
     def test_edit_minutes_preserves_transcript_and_exports_docx_and_pdf(self):
         tid, path = self._seed_task_result("m1")
         edit = self.api.put(f"/api/process/tasks/{tid}/minutes", json={

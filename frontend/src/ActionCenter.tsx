@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Button, Checkbox, Input, Modal, Popconfirm, Select, Spin, Tag, message } from "antd";
+import { Button, Checkbox, Input, Modal, Popconfirm, Progress, Select, Spin, Tag, message } from "antd";
 import {
   CheckSquareOutlined,
   DeleteOutlined,
@@ -9,7 +9,7 @@ import {
   SearchOutlined,
 } from "@ant-design/icons";
 import { titleOf } from "./display";
-import type { ActionItem, Workspace } from "./useWorkspace";
+import type { ActionItem, ActionProgress, AudioLocation, Workspace } from "./useWorkspace";
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
   pending: { label: "待办", color: "gold" },
@@ -17,10 +17,12 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
   done: { label: "已完成", color: "green" },
 };
 
-export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => void }) {
+export function ActionCenter({ w, view }: { w: Workspace; view: (id: string, audio?: AudioLocation) => void }) {
   const [statusFilter, setStatusFilter] = useState<string>("");
   const [search, setSearch] = useState("");
   const [meetingFilter, setMeetingFilter] = useState("");
+  const [ownerFilter, setOwnerFilter] = useState("");
+  const [groupFilter, setGroupFilter] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<ActionItem | null>(null);
   const [title, setTitle] = useState("");
@@ -29,6 +31,11 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
   const [status, setStatus] = useState("pending");
   const [meetingId, setMeetingId] = useState("");
   const [saving, setSaving] = useState(false);
+  const [relatedId, setRelatedId] = useState("");
+  const [progressNote, setProgressNote] = useState("");
+  const [progress, setProgress] = useState<ActionProgress | null>(null);
+  const [progressOpen, setProgressOpen] = useState(false);
+  const [progressLoading, setProgressLoading] = useState(false);
 
   useEffect(() => {
     if (w.access && !w.scoped) void w.loadActions();
@@ -39,6 +46,8 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
   const filtered = w.actions.filter((item) => {
     if (statusFilter && item.status !== statusFilter) return false;
     if (meetingFilter && item.meeting_id !== meetingFilter) return false;
+    if (ownerFilter && item.owner !== ownerFilter) return false;
+    if (groupFilter && item.group_id !== groupFilter) return false;
     const kw = search.trim().toLowerCase();
     if (
       kw &&
@@ -48,12 +57,30 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
     return true;
   });
 
-  const stats = {
+  const stats = w.actionSummary?.totals || {
+    total: w.actions.length,
     pending: w.actions.filter((a) => a.status === "pending").length,
     in_progress: w.actions.filter((a) => a.status === "in_progress").length,
     done: w.actions.filter((a) => a.status === "done").length,
     overdue: w.actions.filter((a) => a.status !== "done" && a.due_date && a.due_date < today).length,
   };
+  const groupList = w.actionSummary?.linked_groups || [];
+  const meetingName = (id: string) => titleOf(w.allMeetings.find(m => m.meeting_id === id)?.meeting_name || id || "未关联会议");
+  function openSource(item: ActionItem) {
+    if (item.source_task_id && item.source_segments.length) {
+      view(item.meeting_id, { taskId: item.source_task_id, segmentIndex: item.source_segments[0] });
+    } else if (item.meeting_id) {
+      view(item.meeting_id);
+    }
+  }
+  async function showProgress(itemId: string) {
+    setProgressOpen(true);
+    setProgressLoading(true);
+    setProgress(null);
+    try { setProgress(await w.getActionProgress(itemId)); }
+    catch { void message.error("暂时无法获取进展"); }
+    finally { setProgressLoading(false); }
+  }
 
   function openCreate() {
     setEditing(null);
@@ -62,6 +89,8 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
     setDueDate("");
     setStatus("pending");
     setMeetingId("");
+    setRelatedId("");
+    setProgressNote("");
     setModalOpen(true);
   }
 
@@ -72,6 +101,8 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
     setDueDate(item.due_date);
     setStatus(item.status);
     setMeetingId(item.meeting_id);
+    setRelatedId("");
+    setProgressNote("");
     setModalOpen(true);
   }
 
@@ -85,6 +116,8 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
           owner: owner.trim(),
           due_date: dueDate,
           status,
+          related_item_id: relatedId || undefined,
+          progress_note: progressNote.trim() || undefined,
         });
         void message.success("待办已更新");
       } else {
@@ -94,6 +127,7 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
           owner: owner.trim(),
           due_date: dueDate,
           status,
+          related_item_id: relatedId || undefined,
         });
         void message.success("已新建待办");
       }
@@ -128,7 +162,7 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
 
       <div className="kpi-strip">
         <button className={!statusFilter ? "kpi active" : "kpi"} onClick={() => setStatusFilter("")}>
-          <b>{w.actions.length}</b>
+          <b>{stats.total}</b>
           <span>全部</span>
         </button>
         <button className={statusFilter === "pending" ? "kpi active" : "kpi"} onClick={() => setStatusFilter("pending")}>
@@ -147,6 +181,21 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
           <b>{stats.overdue}</b>
           <span>已逾期</span>
         </div>
+      </div>
+
+      <div className="panel cross-action-summary">
+        <h3>跨会议进展</h3>
+        <Progress percent={stats.total ? Math.round(stats.done / stats.total * 100) : 0} />
+        <p>已完成 {stats.done} / {stats.total} 项，进行中 {stats.in_progress} 项，逾期 {stats.overdue} 项。</p>
+        {groupList.length > 0 && <div className="stack">
+          {groupList.slice(0, 6).map(group => (
+            <button className="link" key={group.group_id} onClick={() => setGroupFilter(group.group_id)}>
+              {group.title} · {group.meeting_ids.length} 场会议 · 完成 {group.done}/{group.total}
+              {group.overdue ? ` · 逾期 ${group.overdue}` : ""}
+            </button>
+          ))}
+          {groupFilter && <Button size="small" onClick={() => setGroupFilter("")}>查看全部待办</Button>}
+        </div>}
       </div>
 
       <div className="filter-bar">
@@ -170,6 +219,11 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
             value: m.meeting_id,
           }))}
         />
+        <Select allowClear showSearch optionFilterProp="label" placeholder="全部负责人"
+          value={ownerFilter || undefined} onChange={v => setOwnerFilter(v || "")}
+          options={(w.actionSummary?.owners || []).filter(row => row.owner).map(row => ({
+            value: row.owner, label: `${row.owner}（${row.done}/${row.total}）`
+          }))} />
       </div>
 
       {w.loadingActions && !w.actions.length ? (
@@ -211,10 +265,11 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
                       </Tag>
                     )}
                     {meetingName && (
-                      <button className="link" onClick={() => view(item.meeting_id)}>
-                        {meetingName}
+                      <button className="link" onClick={() => openSource(item)}>
+                        {meetingName}{item.source_task_id && item.source_segments.length ? " · 原文" : ""}
                       </button>
                     )}
+                    <Button size="small" type="link" onClick={() => void showProgress(item.item_id)}>进展记录</Button>
                   </div>
                 </div>
                 {!w.scoped && (
@@ -315,7 +370,37 @@ export function ActionCenter({ w, view }: { w: Workspace; view: (id: string) => 
               </label>
             )}
           </div>
+          <label>
+            关联其他会议的待办（可选）
+            <Select allowClear showSearch optionFilterProp="label" placeholder="选择同一事项的后续任务"
+              value={relatedId || undefined} onChange={v => setRelatedId(v || "")}
+              options={w.actions.filter(a => a.item_id !== editing?.item_id && a.meeting_id !== meetingId && a.group_id !== editing?.group_id)
+                .map(a => ({value:a.item_id,label:`${meetingName(a.meeting_id)} · ${a.title}`}))} />
+          </label>
+          {editing && <label>
+            本次进展说明（可选）
+            <Input.TextArea rows={2} maxLength={1000} value={progressNote}
+              onChange={e => setProgressNote(e.target.value)} placeholder="记录已完成工作、阻塞或下一步安排" />
+          </label>}
         </div>
+      </Modal>
+      <Modal title="待办进展记录" open={progressOpen} onCancel={() => setProgressOpen(false)} footer={null}>
+        {progressLoading ? <Spin /> : progress && <div className="stack">
+          {progress.items.map(item => <div key={item.item_id}>
+            <Tag color={STATUS_META[item.status]?.color}>{STATUS_META[item.status]?.label}</Tag>
+            {item.title}
+            {item.meeting_id && <Button type="link" onClick={() => { setProgressOpen(false); openSource(item); }}>
+              {meetingName(item.meeting_id)}{item.source_task_id ? " · 原文" : ""}
+            </Button>}
+          </div>)}
+          {progress.events.length ? progress.events.map(event => <div key={event.event_id} className="action-row">
+            <div className="action-body">
+              <small>{new Date(event.created_at * 1000).toLocaleString("zh-CN")} · {STATUS_META[event.status]?.label}</small>
+              <div>{progress.items.find(a => a.item_id === event.item_id)?.title}</div>
+              <p>{event.note || ({created:"新建事项",imported:"从会议纪要导入",linked:"关联其他会议待办",updated:"更新事项"})[event.change_kind] || "更新进展"}</p>
+            </div>
+          </div>) : <p>暂无进展记录，已有旧待办可继续更新。</p>}
+        </div>}
       </Modal>
     </section>
   );

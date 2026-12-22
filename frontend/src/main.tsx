@@ -327,11 +327,17 @@ function Assistant({
   view: (id: string, audio?: AudioLocation) => void;
 }) {
   const [byId, setById] = useState(false);
+  const [crossMode, setCrossMode] = useState(false);
   const input = useRef<React.ComponentRef<typeof Input.TextArea>>(null);
-  const manual = byId || w.scoped;
+  const cross = !w.scoped && (crossMode || w.qaMeetingIds.length > 0) && !w.qaTaskId;
+  const manual = !cross && (byId || w.scoped);
   const answer = w.answer;
   const ask = () => {
     if (!w.question.trim() || w.asking) return;
+    if (cross && w.qaMeetingIds.length < 2) {
+      void message.info("请至少选择两场会议");
+      return;
+    }
     if (!w.access) {
       w.setAuthOpen(true);
       return;
@@ -340,7 +346,8 @@ function Assistant({
     void w.ask();
   };
   const scope = w.meeting.trim();
-  const visibleTurns = w.turns.filter((turn) => turn.meeting_id === scope && (turn.task_id || "") === w.qaTaskId);
+  const visibleTurns = w.turns.filter((turn) => turn.meeting_id === scope && (turn.task_id || "") === w.qaTaskId &&
+    (turn.meeting_ids || []).join("\0") === w.qaMeetingIds.join("\0"));
   const showResponse = full && (w.asking || visibleTurns.length > 0 || w.loadingHistory);
   const conversation = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -361,7 +368,7 @@ function Assistant({
     w.setQuestion(text);
     input.current?.focus();
   };
-  const scopeLabel = scope
+  const scopeLabel = cross ? `已选 ${w.qaMeetingIds.length} 场会议` : scope
     ? titleOf(
         (w.allMeetings.find((m) => m.meeting_id === scope) || w.meetings.find((m) => m.meeting_id === scope))
           ?.meeting_name || scope,
@@ -391,7 +398,14 @@ function Assistant({
               </button>
             </Popconfirm>
           )}
-          {w.scoped ? null : (
+          {!w.scoped && (
+            <Button size="small" type={cross ? "primary" : "default"} onClick={() => {
+              setById(false);
+              setCrossMode(!cross);
+              if (cross) w.setMeeting(""); else w.setQaMeetingIds(scope ? [scope] : []);
+            }}>{cross ? "退出跨会议" : "跨会议检索"}</Button>
+          )}
+          {w.scoped || cross ? null : (
             <button className="link" onClick={() => setById(!byId)}>
               {byId ? <FolderOpenOutlined /> : <EditOutlined />}
               {byId ? "选择会议" : "输入会议名称"}
@@ -399,7 +413,17 @@ function Assistant({
           )}
         </div>
       </div>
-      {manual ? (
+      {cross ? (
+        <div className="stack">
+          <Select mode="multiple" aria-label="选择跨会议范围" placeholder="选择 2–8 场会议"
+            maxCount={8} showSearch allowClear optionFilterProp="label"
+            value={w.qaMeetingIds} onChange={w.setQaMeetingIds}
+            options={(w.allMeetings.length ? w.allMeetings : w.meetings).map(m => ({
+              label: titleOf(m.meeting_name || m.meeting_id), value: m.meeting_id
+            }))} />
+          <Alert type="info" showIcon message="可以比较不同会议的决定、任务或讨论结果，引用将指向各自会议原文。" />
+        </div>
+      ) : manual ? (
         <Input
           aria-label="查询会议名称或编号"
           allowClear

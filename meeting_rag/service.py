@@ -19,6 +19,7 @@ from .reranker import rerank
 from .sql_queries import MEETING_INDEXES, meeting_page_query, page_result
 
 RETRIEVAL_MODES = ("vector", "bm25", "hybrid", "rerank")
+SERVICE_RETRIEVAL_MODES = (*RETRIEVAL_MODES, "adaptive")
 logger = logging.getLogger(__name__)
 BM25_CACHE_SCOPES = 8
 BM25_CACHE_MAX_CHUNKS = 5000
@@ -27,7 +28,7 @@ BM25_CACHE_MAX_CHUNKS = 5000
 class RagService:
     def __init__(self, db_path, index, *, search_cache=None, retrieval="vector", reranker=None,
                  mysql_dsn=None):
-        if retrieval not in RETRIEVAL_MODES or (retrieval == "rerank" and reranker is None):
+        if retrieval not in SERVICE_RETRIEVAL_MODES or (retrieval == "rerank" and reranker is None):
             raise ValueError("invalid retrieval mode or missing reranker")
         self.index = index
         self.search_cache = search_cache
@@ -260,6 +261,8 @@ class RagService:
         if permissions is not None and any(not isinstance(item, str) or not item.strip() for item in permissions):
             raise ValueError("invalid allowed_meeting_ids")
         mode = self.retrieval if mode is None else mode
+        if mode == "adaptive":
+            mode = "hybrid"
         if mode not in RETRIEVAL_MODES or (mode == "rerank" and self.reranker is None):
             raise ValueError("invalid retrieval mode or missing reranker")
         # SQLite uses a shared connection. MySQL reads use separate connections
