@@ -5,6 +5,7 @@ import logging
 import re
 import sqlite3
 import threading
+import time
 import uuid
 from collections import OrderedDict
 from concurrent.futures import Future
@@ -16,6 +17,7 @@ from .chunks import MeetingChunk, digest
 from .bm25 import BM25Index
 from .hybrid import rrf_fuse
 from .reranker import rerank
+from .observability import record_rag_search, start_span
 from .sql_queries import MEETING_INDEXES, meeting_page_query, page_result
 
 RETRIEVAL_MODES = ("vector", "bm25", "hybrid", "rerank")
@@ -34,6 +36,7 @@ class RagService:
         self.search_cache = search_cache
         self.retrieval = retrieval
         self.reranker = reranker
+        self._rerank_local = threading.local()
         self._bm25_cache = OrderedDict()
         self._bm25_builds = {}
         self._bm25_lock = threading.Lock()
@@ -268,15 +271,21 @@ class RagService:
         # SQLite uses a shared connection. MySQL reads use separate connections
         # and verify that the published versions did not change during retrieval.
         with nullcontext() if self.mysql else self.lock:
-            for _ in range(2 if self.mysql else 1):
-                snapshots = self._ready_snapshots(meeting_id, permissions)
-                if not snapshots:
-                    return []
-                results = self._search_snapshot(query, meeting_id, top_k, snapshots, permissions, mode)
-                if not self.mysql or snapshots == self._ready_snapshots(meeting_id, permissions):
-                    if results is None:
-                        raise RuntimeError("index mismatch; reingest meeting")
-                    return results
+            started = time.perf_counter()
+            with start_span("rag.search", {"rag.mode": mode, "rag.top_k": top_k}):
+                for _ in range(2 if self.mysql else 1):
+                    snapshots = self._ready_snapshots(meeting_id, permissions)
+                    if not snapshots:
+                        record_rag_search(mode, time.perf_counter() - started)
+                        return []
+                    results = self._search_snapshot(query, meeting_id, top_k, snapshots, permissions, mode)
+                    if not self.mysql or snapshots == self._ready_snapshots(meeting_id, permissions):
+                        if results is None:
+                            raise RuntimeError("index mismatch; reingest meeting")
+                        rerank_sec = getattr(self._rerank_local, "seconds", 0.0) if mode == "rerank" else 0.0
+                        record_rag_search(mode, time.perf_counter() - started,
+                                          reranked=(mode == "rerank"), rerank_seconds=rerank_sec)
+                        return results
         raise RuntimeError("meeting index changed during retrieval; retry the query")
 
     def _ready_snapshots(self, meeting_id, permissions):
@@ -335,7 +344,10 @@ class RagService:
             return None
         fused = rrf_fuse([dict(row, distance=row["score"]) for row in vector], lexical, keyword.chunks)
         if mode == "rerank":
-            fused = rerank(query, fused[:depth], self.reranker)
+            rr_started = time.perf_counter()
+            with start_span("rag.rerank", {"rag.candidates": min(depth, len(fused))}):
+                fused = rerank(query, fused[:depth], self.reranker)
+            self._rerank_local.seconds = time.perf_counter() - rr_started
         score_type = "reranker_score" if mode == "rerank" else "rrf_score"
         return [dict(keyword.by_id[row["chunk_id"]], score=row[score_type],
                      score_type=score_type, retrieval_method=mode) for row in fused[:top_k]]

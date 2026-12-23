@@ -108,6 +108,7 @@ ROUTES = (
     ("GET", r"/api/auth/me", set()),
     ("GET", r"/api/agent/mode", set()),
     ("GET", r"/api/agent/metrics", TASK_STREAM_PERMISSIONS),
+    ("GET", r"/metrics", TASK_STREAM_PERMISSIONS),
     ("POST", r"/api/auth/logout", set()),
 )
 
@@ -120,7 +121,8 @@ def install_auth(app, auth):
         path = request.url.path
         method = request.method
         if ((method in {"GET", "HEAD"} and (path == "/api/agent" or path.startswith("/app/")))
-                or (method == "POST" and path == "/api/auth/login")):
+                or (method == "POST" and path == "/api/auth/login")
+                or (method == "GET" and path == "/metrics" and login_peer(request) in {"127.0.0.1", "::1"})):
             return await call_next(request)
         scheme, _, token = request.headers.get("Authorization", "").partition(" ")
         identity = await run_in_threadpool(auth.authenticate, token) if scheme.lower() == "bearer" and token else None

@@ -22,6 +22,7 @@ from typing import Any, Dict, List, Optional
 from .agent import QAWorkflow, build_langgraph
 from .service import RagService
 from .vectors import OnnxBGEEmbedding, ChromaIndex
+from .observability import record_llm_call, start_span
 from .runtime_config import ModelRuntime, PROVIDERS, SILICONFLOW_MODES
 
 
@@ -116,17 +117,29 @@ class ChatClient:
         with self._usage_lock:
             self._usage["requests"] += 1
         started = time.perf_counter()
+        ok = False
+        body = None
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                body = json.load(response)
+            with start_span("llm.complete", {"llm.model": self.model, "llm.structured": structured}):
+                with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                    body = json.load(response)
+            ok = True
         except urllib.error.HTTPError as exc:
             raise RuntimeError(f"LLM transport failure (HTTP {exc.code})") from None
         except Exception as exc:
             # Do not leak URLs, credentials or response bodies through errors.
             raise RuntimeError(f"LLM transport failure ({type(exc).__name__})") from None
         finally:
+            elapsed = time.perf_counter() - started
             with self._usage_lock:
-                self._usage["model_seconds"] += time.perf_counter() - started
+                self._usage["model_seconds"] += elapsed
+            usage = (body.get("usage") or {}) if isinstance(body, dict) else {}
+            details = (usage.get("prompt_tokens_details") or {}) if isinstance(usage, dict) else {}
+            p_tok = usage.get("prompt_tokens") if isinstance(usage, dict) and type(usage.get("prompt_tokens")) is int else 0
+            c_tok = usage.get("completion_tokens") if isinstance(usage, dict) and type(usage.get("completion_tokens")) is int else 0
+            ca_tok = details.get("cached_tokens", usage.get("prompt_cache_hit_tokens") if isinstance(usage, dict) else 0) if isinstance(details, dict) else 0
+            ca_tok = ca_tok if type(ca_tok) is int else 0
+            record_llm_call(self.model, elapsed, ok=ok, prompt_tokens=p_tok, cached_tokens=ca_tok, completion_tokens=c_tok)
         self._record_usage(body)
         try:
             content = body["choices"][0]["message"]["content"]

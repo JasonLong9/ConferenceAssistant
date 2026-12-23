@@ -1,7 +1,9 @@
 """MySQL storage for the processing queue, recordings and task pagination."""
 
 import hashlib
+import time
 from urllib.parse import unquote, urlsplit
+from .observability import record_db_query
 
 
 MYSQL_TASK_SCHEMA = (
@@ -110,9 +112,13 @@ class MySQLTaskConnection:
             self.locked = False
 
     def execute(self, sql, params=()):
-        with self.connection.cursor() as cursor:
-            cursor.execute(sql.replace("?", "%s"), params)
-            return _Result(cursor)
+        started = time.perf_counter()
+        try:
+            with self.connection.cursor() as cursor:
+                cursor.execute(sql.replace("?", "%s"), params)
+                return _Result(cursor)
+        finally:
+            record_db_query("mysql", time.perf_counter() - started)
 
     def executemany(self, sql, rows):
         with self.connection.cursor() as cursor:
