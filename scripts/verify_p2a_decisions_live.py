@@ -109,6 +109,23 @@ def main():
         created_actions.extend([a1["item_id"], a2["item_id"], a3["item_id"]])
         stalled = call("GET", f"/api/decisions/stalled-actions?project_id={hpid}&min_meetings=3")["items"]
 
+        # Verify real POST /api/decisions/import/{task_id} on an actual audio meeting preserves source_segments!
+        imp_proj = call("POST", "/api/decisions/projects", json={"name": f"真实导入验收-{suffix}", "description": "import_from_minutes check"})
+        created_projects.append(imp_proj["project_id"])
+        closing = m["aishell_closing"]
+        imp_res = call("POST", f"/api/decisions/import/{closing['task_id']}", json={
+            "project_id": imp_proj["project_id"], "meeting_date": "2026-03-01", "sequence_no": 1,
+        })
+        assert len(imp_res["added"]) >= 1 and all(len(d["source_segments"]) >= 1 for d in imp_res["added"]), f"import failed: {imp_res}"
+
+        # Verify POST /api/agent/ask hits decision_graph directly for temporal queries!
+        qa_active = call("POST", "/api/agent/ask", json={
+            "meeting_ids": [m["v3_harbor1"]["meeting_id"], m["v3_harbor2"]["meeting_id"], m["v3_harbor3"]["meeting_id"]],
+            "question": "当前仍然有效的决定有哪些？",
+        })
+        assert qa_active["status"] == "answered" and qa_active["evidence_reason"] == "decision_graph", qa_active
+        assert "128万元" in qa_active["answer"]
+
         report = {
             "analysis_proposals": len(analysis["proposals"]),
             "analysis_applied": len(analysis["applied"]),
@@ -121,6 +138,10 @@ def main():
             "timeline_relations": len(timeline["relations"]),
             "stalled_actions_count": len(stalled),
             "stalled_action_meetings": stalled[0]["meeting_count"] if stalled else 0,
+            "real_audio_import_count": len(imp_res["added"]),
+            "real_audio_import_has_segments": all(len(d["source_segments"]) >= 1 for d in imp_res["added"]),
+            "qa_structured_evidence_reason": qa_active["evidence_reason"],
+            "qa_structured_citations": len(qa_active["citations"]),
         }
         (out_dir / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), "utf-8")
         print(json.dumps(report, ensure_ascii=False, indent=2))

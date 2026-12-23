@@ -136,6 +136,41 @@ class DecisionGraphTests(unittest.TestCase):
         self.assertEqual(self.dg.query_intent("哪些待办连续三次会议都没有完成？"), "stalled_actions")
         self.assertIsNone(self.dg.query_intent("今天天气怎么样？"))
 
+    def test_structured_query_wired_into_agent_ask_with_scope_filter(self):
+        class FakeService:
+            db = Mock()
+
+        self.dg.create_project("星港", project_id="harbor")
+        self.dg.bind_meeting("harbor", "m1", "2026-04-02", sequence_no=1)
+        self.dg.bind_meeting("harbor", "m2", "2026-04-09", sequence_no=2)
+        d1 = self.dg.create_decision("harbor", "预算120万", meeting_id="m1", source_task_id="t1", source_segments=[0])
+        d2 = self.dg.create_decision("harbor", "预算135万", meeting_id="m2", source_task_id="t2", source_segments=[1])
+        self.dg.add_relation("decision", d2["decision_id"], "supersedes", "decision", d1["decision_id"], reason="延期")
+
+        app = create_agent_app(
+            FakeService(), Mock(),
+            graph_factory=lambda *a, **kw: None,
+            workspace_meta=self.meta,
+            decision_graph=self.dg,
+        )
+        client = TestClient(app)
+        resp = client.post("/api/agent/ask", json={"question": "当前仍然有效的决定有哪些？"})
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["status"], "answered")
+        self.assertEqual(body["evidence_reason"], "decision_graph")
+        self.assertIn("预算135万", body["answer"])
+        self.assertEqual(body["sources"][0]["task_id"], "t2")
+        # Evolution timeline query also hits decision_graph directly
+        tl_resp = client.post("/api/agent/ask", json={"question": "这个项目最初为什么改成135万？"})
+        self.assertEqual(tl_resp.status_code, 200)
+        self.assertEqual(tl_resp.json()["evidence_reason"], "decision_graph")
+        self.assertIn("延期", tl_resp.json()["answer"])
+        # Out-of-scope allowed_meeting_ids must return None (never leak!)
+        self.assertIsNone(self.dg.answer_structured_query(
+            "当前仍然有效的决定有哪些？", self.meta, allowed_meeting_ids=frozenset({"other"})
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()

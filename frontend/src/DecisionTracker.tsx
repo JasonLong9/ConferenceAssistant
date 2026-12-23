@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, Empty, Input, Modal, Select, Space, Tag, Timeline, Typography, message } from "antd";
-import { BranchesOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined, WarningOutlined } from "@ant-design/icons";
+import { BranchesOutlined, ImportOutlined, LinkOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined, WarningOutlined } from "@ant-design/icons";
 import type { AudioLocation, Workspace } from "./useWorkspace";
 
 type Project = {
@@ -78,6 +78,15 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
   const [newDesc, setNewDesc] = useState("");
   const [tlOpen, setTlOpen] = useState(false);
   const [tlData, setTlData] = useState<{ decisions: Decision[]; relations: Relation[] } | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
+  const [importMeetingId, setImportMeetingId] = useState("");
+  const [importDate, setImportDate] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [relOpen, setRelOpen] = useState(false);
+  const [relFrom, setRelFrom] = useState("");
+  const [relType, setRelType] = useState("supersedes");
+  const [relTo, setRelTo] = useState("");
+  const [relReason, setRelReason] = useState("");
 
   const loadProjects = useCallback(async () => {
     if (!w.access || w.scoped) return;
@@ -179,6 +188,72 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
     setTlOpen(true);
   }
 
+  async function importFromMeeting() {
+    if (!projectId || !importMeetingId || importing) return;
+    setImporting(true);
+    try {
+      const tr = await w.request(`/api/process/tasks?meeting_id=${encodeURIComponent(importMeetingId)}&status=succeeded&limit=1`);
+      if (!tr.ok) {
+        void message.error("无法读取会议处理版本");
+        return;
+      }
+      const td = await tr.json();
+      const latest = (td.tasks || [])[0];
+      if (!latest?.task_id) {
+        void message.error("该会议暂无已完成的处理版本");
+        return;
+      }
+      const r = await w.request(`/api/decisions/import/${encodeURIComponent(latest.task_id)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ project_id: projectId, meeting_date: importDate.trim() }),
+      });
+      if (!r.ok) {
+        void message.error("导入失败，请检查日期格式（YYYY-MM-DD）");
+        return;
+      }
+      const data = await r.json();
+      void message.success(`新增 ${(data.added || []).length} 条决定，跳过 ${data.skipped || 0} 条重复`);
+      setImportOpen(false);
+      setImportMeetingId("");
+      setImportDate("");
+      await loadBoard(projectId);
+      await loadProjects();
+    } finally {
+      setImporting(false);
+    }
+  }
+
+  async function createRelation() {
+    if (!relFrom || !relTo || relFrom === relTo) {
+      void message.warning("请选择两条不同的决定");
+      return;
+    }
+    const r = await w.request("/api/decisions/relations", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from_type: "decision",
+        from_id: relFrom,
+        relation_type: relType,
+        to_type: "decision",
+        to_id: relTo,
+        reason: relReason.trim(),
+      }),
+    });
+    if (!r.ok) {
+      void message.error("添加关系失败");
+      return;
+    }
+    void message.success("已添加演变关系");
+    setRelOpen(false);
+    setRelFrom("");
+    setRelTo("");
+    setRelReason("");
+    await loadBoard(projectId);
+    await loadProjects();
+  }
+
   const active = decisions.filter((d) => d.status === "active");
   const others = decisions.filter((d) => d.status !== "active");
 
@@ -201,6 +276,8 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
         </Space>
         <Space wrap>
           <Button icon={<PlusOutlined />} onClick={() => setCreateOpen(true)}>新建项目</Button>
+          <Button icon={<ImportOutlined />} onClick={() => setImportOpen(true)} disabled={!projectId}>导入决定</Button>
+          <Button icon={<LinkOutlined />} onClick={() => setRelOpen(true)} disabled={decisions.length < 2}>添加关系</Button>
           <Button icon={<ReloadOutlined />} onClick={() => void loadBoard(projectId)} disabled={!projectId}>刷新</Button>
           <Button type="primary" icon={<ThunderboltOutlined />} loading={analyzing} onClick={() => void analyzeEvolution()} disabled={decisions.length < 2}>
             AI 识别演变关系
@@ -291,6 +368,51 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
         <Space direction="vertical" style={{ width: "100%" }}>
           <Input placeholder="项目名称（例如：星港数据中心）" value={newName} onChange={(e) => setNewName(e.target.value)} />
           <Input.TextArea placeholder="项目说明（可选）" value={newDesc} onChange={(e) => setNewDesc(e.target.value)} rows={3} />
+        </Space>
+      </Modal>
+
+      <Modal title="从会议纪要导入决定" open={importOpen} onCancel={() => setImportOpen(false)} onOk={() => void importFromMeeting()} confirmLoading={importing} okText="导入" cancelText="取消">
+        <Space direction="vertical" style={{ width: "100%" }}>
+          <Select
+            showSearch
+            optionFilterProp="label"
+            placeholder="选择已完成处理的会议"
+            style={{ width: "100%" }}
+            value={importMeetingId || undefined}
+            onChange={(v) => setImportMeetingId(v)}
+            options={w.allMeetings.map((m) => ({ value: m.meeting_id, label: m.meeting_name || m.meeting_id }))}
+          />
+          <Input placeholder="业务会议日期（YYYY-MM-DD，可选）" value={importDate} onChange={(e) => setImportDate(e.target.value)} />
+        </Space>
+      </Modal>
+
+      <Modal title="手动添加演变关系" open={relOpen} onCancel={() => setRelOpen(false)} onOk={() => void createRelation()} okText="保存" cancelText="取消">
+        <Space direction="vertical" style={{ width: "100%" }}>
+          <Select
+            placeholder="源决定（较新正式决定 / 建议）"
+            style={{ width: "100%" }}
+            value={relFrom || undefined}
+            onChange={(v) => setRelFrom(v)}
+            options={decisions.map((d) => ({ value: d.decision_id, label: `${d.decided_at ? `[${d.decided_at}] ` : ""}${d.title}` }))}
+          />
+          <Select
+            style={{ width: "100%" }}
+            value={relType}
+            onChange={(v) => setRelType(v)}
+            options={[
+              { value: "supersedes", label: "替代了 (supersedes)" },
+              { value: "proposes_change", label: "提议修改 (proposes_change)" },
+              { value: "rejects", label: "否决 (rejects)" },
+            ]}
+          />
+          <Select
+            placeholder="目标决定（较旧正式决定 / 被否决提议）"
+            style={{ width: "100%" }}
+            value={relTo || undefined}
+            onChange={(v) => setRelTo(v)}
+            options={decisions.map((d) => ({ value: d.decision_id, label: `${d.decided_at ? `[${d.decided_at}] ` : ""}${d.title}` }))}
+          />
+          <Input placeholder="变更或否决原因（可选）" value={relReason} onChange={(e) => setRelReason(e.target.value)} />
         </Space>
       </Modal>
 

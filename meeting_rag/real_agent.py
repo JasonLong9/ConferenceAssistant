@@ -467,7 +467,25 @@ def build_real_graph(service: RagService, client: ChatClient, *, initial_top_k: 
                 if boundary_expander:
                     docs = boundary_expander(docs, target, max_extra=4)
                 groups.append(docs[:per_meeting + (6 if compare else 4)])
-            return [row for rank in zip_longest(*groups) for row in rank if row is not None]
+            combined = [row for rank in zip_longest(*groups) for row in rank if row is not None]
+            # Intra-attempt-0 confidence-gated rerank: on complex queries, if the fast
+            # hybrid pass has weak entity/score confidence, rerank immediately instead of
+            # waiting for an extra LLM evidence_checker roundtrip.
+            if (adaptive and plan is not None and mode == "hybrid"
+                    and getattr(service, "reranker", None) is not None
+                    and plan.complexity in ("multi_part", "comparison", "temporal_evolution")):
+                from .retrieval import estimate_confidence
+                conf = estimate_confidence(question, combined, selected_meeting_count=len(targets))
+                if conf < 0.55:
+                    mode = "rerank"
+                    reranked_groups = []
+                    for target in targets:
+                        rr_docs = search(queries[0], min(6, per_meeting + 2), target)
+                        if boundary_expander:
+                            rr_docs = boundary_expander(rr_docs, target, max_extra=4)
+                        reranked_groups.append(rr_docs[:per_meeting + (6 if compare else 4)])
+                    combined = [row for rank in zip_longest(*reranked_groups) for row in rank if row is not None]
+            return combined
         docs = search(queries[0], top_k)
         if len(queries) > 1:
             groups = [docs]

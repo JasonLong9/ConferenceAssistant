@@ -115,20 +115,22 @@ def main():
         for m in ("bm25", "vector", "hybrid", "rerank"):
             service.search("预热查询", None, 5, allowed_meeting_ids=warm_scope, mode=m)
 
-        for mode in MODES:
-            service.retrieval = mode
-            mode_rows = []
-            for q in questions:
-                scope_ids = tuple(sorted(meetings[k]["meeting_id"] for k in q["scope"]))
-                scope_set = frozenset(scope_ids)
-                # 1. Retrieval-only ranking metrics at K=5 (uses hybrid for adaptive first-pass display)
+        # Rotate mode execution order per question to reduce provider prefix-cache bias.
+        results_by_mode: dict[str, list[dict[str, Any]]] = {m: [] for m in MODES}
+        from meeting_rag.api.provenance import _public_result
+        for q_idx, q in enumerate(questions):
+            offset = q_idx % len(MODES)
+            ordered_modes = MODES[offset:] + MODES[:offset]
+            scope_ids = tuple(sorted(meetings[k]["meeting_id"] for k in q["scope"]))
+            scope_set = frozenset(scope_ids)
+            label = "所选会议：" + "；".join(scope_ids)
+            for mode in ordered_modes:
+                service.retrieval = mode
                 r_mode = "hybrid" if mode == "adaptive" else mode
                 r_docs = service.search(q["question"], None, 5, allowed_meeting_ids=scope_set, mode=r_mode)
                 ranked_ids = [d["chunk_id"] for d in r_docs]
                 rm = ranking_metrics(ranked_ids, relevant_map[q["id"]], 5) if not q.get("refuse") else None
 
-                # 2. Full end-to-end LangGraph workflow
-                label = "所选会议：" + "；".join(scope_ids)
                 graph = build_real_graph(
                     service, client, initial_top_k=3, max_retries=1,
                     scope_label=label, allowed_meeting_ids=scope_set, selected_meeting_ids=scope_ids,
@@ -141,27 +143,34 @@ def main():
                 )
                 elapsed_s = round(time.perf_counter() - t0, 3)
                 u_delta = usage_diff(u0, client.usage_snapshot())
-                ans = state.get("answer", "") if state.get("status") == "answered" else ""
+                pub = _public_result(state)
+                ans = pub.get("answer", "") if pub.get("status") == "answered" else ""
                 ans_norm = norm(ans)
                 facts = [any(norm(t) in ans_norm for t in grp) for grp in q.get("groups", [])]
                 checks = state.get("citation_checks") or []
-                id_ok = sum(1 for c in checks if c.get("id_valid") is True)
-                sup_ok = sum(1 for c in checks if c.get("semantic_support") is True)
+                cand_sup = sum(1 for c in checks if c.get("semantic_support") is True)
+                final_claims = pub.get("claims") or []
+                final_sup = sum(1 for c in final_claims if c.get("semantic_support") is True)
                 rerank_used = any(step.get("retrieval_mode") == "rerank" for step in state.get("trace", []))
-                passed = (state.get("status") == "abstained") if q.get("refuse") else (
-                    state.get("status") == "answered" and all(facts)
+                passed = (pub.get("status") == "abstained") if q.get("refuse") else (
+                    pub.get("status") == "answered" and all(facts)
                 )
                 row = {
-                    "id": q["id"], "refuse": bool(q.get("refuse")), "status": state.get("status"),
+                    "id": q["id"], "refuse": bool(q.get("refuse")), "status": pub.get("status"),
                     "pass": passed, "facts": facts, "seconds": elapsed_s, "rerank_used": rerank_used,
-                    "ranking_5": rm, "checks_total": len(checks), "id_valid": id_ok, "supported": sup_ok,
+                    "ranking_5": rm,
+                    "candidate_checks_total": len(checks), "candidate_checks_supported": cand_sup,
+                    "final_claims_total": len(final_claims), "final_claims_supported": final_sup,
                     "usage": u_delta, "cost_cny": round(cost_cny(u_delta), 6),
                 }
-                mode_rows.append(row)
+                results_by_mode[mode].append(row)
                 print(f"[{mode:8s}] {q['id']:3s} pass={str(passed):5s} {elapsed_s:5.2f}s rr={str(rerank_used):5s} "
-                      f"cost=¥{row['cost_cny']:.5f}", flush=True)
-            report["modes"][mode] = mode_rows
+                      f"final_sup={final_sup}/{len(final_claims)} cost=¥{row['cost_cny']:.5f}", flush=True)
+            report["modes"] = results_by_mode
+            save()
 
+        for mode in MODES:
+            mode_rows = results_by_mode[mode]
             ans_rows = [r for r in mode_rows if not r["refuse"]]
             ref_rows = [r for r in mode_rows if r["refuse"]]
             all_facts = [f for r in ans_rows for f in r["facts"]]
@@ -169,8 +178,10 @@ def main():
             mrr5 = [r["ranking_5"]["mrr"] for r in ans_rows if r["ranking_5"]]
             ndcg5 = [r["ranking_5"]["ndcg"] for r in ans_rows if r["ranking_5"] and r["ranking_5"]["ndcg"] is not None]
             lats = [r["seconds"] for r in mode_rows]
-            tot_checks = sum(r["checks_total"] for r in mode_rows)
-            tot_sup = sum(r["supported"] for r in mode_rows)
+            tot_cand = sum(r["candidate_checks_total"] for r in mode_rows)
+            tot_cand_sup = sum(r["candidate_checks_supported"] for r in mode_rows)
+            tot_final = sum(r["final_claims_total"] for r in mode_rows)
+            tot_final_sup = sum(r["final_claims_supported"] for r in mode_rows)
             tot_cost = sum(r["cost_cny"] for r in mode_rows)
             report["summary"][mode] = {
                 "recall_at_5": round(statistics.mean(rec5), 4) if rec5 else 0.0,
@@ -178,7 +189,8 @@ def main():
                 "ndcg_at_5": round(statistics.mean(ndcg5), 4) if ndcg5 else 0.0,
                 "answer_strict_pass": f"{sum(r['pass'] for r in ans_rows)}/{len(ans_rows)}",
                 "fact_accuracy": f"{sum(all_facts)}/{len(all_facts)} ({round(sum(all_facts)/max(1,len(all_facts))*100,1)}%)",
-                "citation_support_rate": round(tot_sup / max(1, tot_checks), 4) if tot_checks else 1.0,
+                "candidate_check_pass_rate": round(tot_cand_sup / max(1, tot_cand), 4) if tot_cand else 1.0,
+                "final_claim_support_rate": round(tot_final_sup / max(1, tot_final), 4) if tot_final else 1.0,
                 "refusal_rate": f"{sum(r['pass'] for r in ref_rows)}/{len(ref_rows)}",
                 "rerank_trigger_rate": round(sum(r["rerank_used"] for r in mode_rows) / len(mode_rows), 4),
                 "mean_seconds": round(statistics.mean(lats), 3),

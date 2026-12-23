@@ -789,5 +789,122 @@ class DecisionGraphStore:
             return "evolution_timeline"
         return None
 
+    def answer_structured_query(
+        self,
+        question: str,
+        workspace_meta: Any = None,
+        *,
+        allowed_meeting_ids: Optional[frozenset[str]] = None,
+        meeting_ids: Optional[tuple[str, ...]] = None,
+    ) -> Optional[dict[str, Any]]:
+        """Answer temporal decision/stalled-action questions directly from the graph."""
+        intent = self.query_intent(question)
+        if not intent:
+            return None
+        scope = set(meeting_ids) if meeting_ids else None
+
+        def in_scope(mid: str) -> bool:
+            if not mid:
+                return allowed_meeting_ids is None and scope is None
+            if allowed_meeting_ids is not None and mid not in allowed_meeting_ids:
+                return False
+            if scope is not None and mid not in scope:
+                return False
+            return True
+
+        def make_doc(key: str, mid: str, title: str, task_id: str, segs: list[int]) -> dict[str, Any]:
+            doc = {
+                "chunk_id": key,
+                "meeting_id": mid or "decision-graph",
+                "meeting_name": mid or "决策知识库",
+                "source_type": "decision_graph",
+                "speaker_id": None,
+                "start_time": None,
+                "end_time": None,
+                "content": title,
+            }
+            if task_id:
+                doc["task_id"] = task_id
+            return doc
+
+        docs: list[dict[str, Any]] = []
+        checks: list[dict[str, Any]] = []
+        lines: list[str] = []
+
+        if intent == "active_decisions":
+            items = [d for d in self.active_decisions() if in_scope(d["meeting_id"])]
+            if not items:
+                return None
+            for d in items:
+                cid = f"dg-{d['decision_id']}"
+                label = f"[{d['decided_at']}] " if d["decided_at"] else ""
+                note = f"（替代了 {d['supersedes_count']} 项旧决定）" if d.get("supersedes_count") else ""
+                claim = f"{label}{d['title']}{note}"
+                docs.append(make_doc(cid, d["meeting_id"], d["title"], d["source_task_id"], d["source_segments"]))
+                checks.append({"claim": claim, "resolved_chunk_id": cid, "id_valid": True, "semantic_support": True})
+                lines.append(f"• {claim} [{cid}]")
+            return {
+                "status": "answered",
+                "answer": "当前仍然有效的决定（来自决策知识库）：\n" + "\n".join(lines),
+                "retrieval_results": docs,
+                "citation_checks": checks,
+                "evidence_reason": "decision_graph",
+                "trace": [{"node": "decision_graph", "action": intent, "retrieval_mode": "decision_graph"}],
+            }
+
+        if intent == "stalled_actions" and workspace_meta is not None:
+            stalled = self.stalled_actions(workspace_meta, min_meetings=3)
+            filtered = []
+            for row in stalled:
+                if all(in_scope(m["meeting_id"]) for m in row["meetings"]):
+                    filtered.append(row)
+            if not filtered:
+                return None
+            for row in filtered:
+                first_item = row["items"][0]
+                cid = f"dg-act-{row['group_id']}"
+                m_list = "、".join(f"{m['meeting_date'] or m['meeting_id']}" for m in row["meetings"])
+                claim = f"{row['title']}（负责人：{row['owner'] or '未指定'}，连续 {row['meeting_count']} 场未完成：{m_list}）"
+                docs.append(make_doc(cid, first_item.get("meeting_id") or "", row["title"],
+                                     first_item.get("source_task_id") or "", first_item.get("source_segments") or []))
+                checks.append({"claim": claim, "resolved_chunk_id": cid, "id_valid": True, "semantic_support": True})
+                lines.append(f"• {claim} [{cid}]")
+            return {
+                "status": "answered",
+                "answer": "连续 3 次及以上会议未完成的滞留待办（来自决策知识库）：\n" + "\n".join(lines),
+                "retrieval_results": docs,
+                "citation_checks": checks,
+                "evidence_reason": "decision_graph",
+                "trace": [{"node": "decision_graph", "action": intent, "retrieval_mode": "decision_graph"}],
+            }
+
+        if intent == "evolution_timeline":
+            rels = [r for r in self.list_relations() if r["relation_type"] in {"supersedes", "proposes_change", "rejects"}]
+            if not rels:
+                return None
+            decisions = {d["decision_id"]: d for d in self.list_decisions() if in_scope(d["meeting_id"])}
+            matched_rels = [r for r in rels if r["from_id"] in decisions and r["to_id"] in decisions]
+            if not matched_rels:
+                return None
+            rel_zh = {"supersedes": "替代了", "proposes_change": "提议修改", "rejects": "否决了"}
+            for r in matched_rels:
+                fd, td = decisions[r["from_id"]], decisions[r["to_id"]]
+                cid = f"dg-rel-{r['relation_id']}"
+                reason = f"（原因：{r['reason']}）" if r["reason"] else ""
+                claim = f"[{fd['decided_at']}] {fd['title']} {rel_zh.get(r['relation_type'], r['relation_type'])} [{td['decided_at']}] {td['title']}{reason}"
+                docs.append(make_doc(cid, fd["meeting_id"], fd["title"], fd["source_task_id"], fd["source_segments"]))
+                checks.append({"claim": claim, "resolved_chunk_id": cid, "id_valid": True, "semantic_support": True})
+                lines.append(f"• {claim} [{cid}]")
+            return {
+                "status": "answered",
+                "answer": "决定演变记录（来自决策知识库）：\n" + "\n".join(lines),
+                "retrieval_results": docs,
+                "citation_checks": checks,
+                "evidence_reason": "decision_graph",
+                "trace": [{"node": "decision_graph", "action": intent, "retrieval_mode": "decision_graph"}],
+            }
+
+        return None
+
 
 __all__ = ["DecisionGraphStore", "DECISION_STATUSES", "RELATION_TYPES", "ENTITY_TYPES"]

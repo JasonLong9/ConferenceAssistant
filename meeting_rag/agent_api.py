@@ -298,6 +298,18 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
             if history_payload and graph_factory is None and client is not None:
                 from .real_agent import contextualize_question
                 effective_question = contextualize_question(client, question, history_payload)
+            if not request.task_id and app.state.decision_graph is not None:
+                try:
+                    structured = app.state.decision_graph.answer_structured_query(
+                        effective_question,
+                        app.state.workspace_meta,
+                        allowed_meeting_ids=scope,
+                        meeting_ids=targets or ((request.meeting_id,) if request.meeting_id else None),
+                    )
+                    if structured is not None:
+                        return structured, effective_question
+                except Exception as exc:
+                    logger.warning("Decision graph lookup unavailable (%s)", type(exc).__name__)
             label = None
             if targets:
                 names = {}

@@ -50,6 +50,41 @@ class AdaptiveRAGTests(unittest.TestCase):
         self.assertTrue(p_retry.trigger_rerank)
         self.assertGreaterEqual(p_retry.top_k, 6)
 
+    def test_intra_attempt0_confidence_gated_rerank_in_real_graph(self):
+        from meeting_rag.real_agent import build_real_graph
+
+        calls = []
+
+        class FakeService:
+            retrieval = "adaptive"
+            reranker = object()
+
+            def search(self, query, meeting_id, top_k, *, allowed_meeting_ids, mode):
+                calls.append((meeting_id, mode))
+                # Weak unrelated hit with low entity coverage -> MUST trigger attempt-0 rerank immediately!
+                return [{"chunk_id": f"{meeting_id}-{mode}", "meeting_id": meeting_id, "content": "天气不错",
+                         "score": 0.01, "score_type": "rrf_score", "retrieval_method": mode}]
+
+        class FakeClient:
+            def __init__(self):
+                self.resps = [
+                    {"sufficient": True, "retryable": False},
+                    {"answer": "ok", "claims": [{"text": "ok", "citations": ["m1-rerank"]}]},
+                    {"supported": True},
+                ]
+
+            def complete_json(self, system, user):
+                return self.resps.pop(0)
+
+        scope = frozenset({"m1", "m2"})
+        graph = build_real_graph(FakeService(), FakeClient(), initial_top_k=3, max_retries=0,
+                                 allowed_meeting_ids=scope, selected_meeting_ids=("m1", "m2"))
+        res = graph.invoke({"question": "星港和南湾的预算变更冲突如何？", "meeting_id": None, "trace": [], "retry_count": 0})
+        self.assertEqual(res["status"], "answered")
+        modes = [m for _, m in calls]
+        self.assertIn("hybrid", modes)
+        self.assertIn("rerank", modes)
+
 
 if __name__ == "__main__":
     unittest.main()
