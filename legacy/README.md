@@ -11,4 +11,4 @@ python -m pip install -r requirements.txt
 python -m uvicorn web_service:app --host 127.0.0.1 --port 8080
 ```
 
-旧版依赖、模型及可选声纹组件需要按 [历史部署文档](DEPLOYMENT.md) 准备。Docker 配置从本目录运行 `docker compose up --build`。旧版测试脚本需要自行准备有权使用的测试音频，运行结果应留在本地。依据新旧服务入口选择对应说明，不要将旧 8080 服务当作现行工作台。
+旧版依赖、模型及可选声纹组件需要按 [历史部署文档](DEPLOYMENT.md) 准备。从本目录运行 `docker compose --env-file ../.env up --build`，使用项目根目录现有配置、模型及输出目录。旧版测试脚本需要自行准备有权使用的测试音频，运行结果应留在本地。依据新旧服务入口选择对应说明。
