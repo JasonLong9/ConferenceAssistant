@@ -1,0 +1,141 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+from fastapi.testclient import TestClient
+
+from meeting_rag.agent_api import create_agent_app
+from meeting_rag.decision_graph import DecisionGraphStore
+from meeting_rag.workspace_meta import WorkspaceMetaStore
+
+
+class DecisionGraphTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.dg = DecisionGraphStore(root / "decisions.sqlite3")
+        self.meta = WorkspaceMetaStore(root / "meta.sqlite3")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_project_timeline_and_supersedes_chain(self):
+        p = self.dg.create_project("星港数据中心", project_id="harbor")
+        p_south = self.dg.create_project("南湾算力节点", project_id="south")
+        self.dg.bind_meeting(p["project_id"], "h1", "2026-04-02", sequence_no=1)
+        self.dg.bind_meeting(p["project_id"], "h2", "2026-04-09", sequence_no=2)
+        self.dg.bind_meeting(p["project_id"], "h3", "2026-04-16", sequence_no=3)
+        self.dg.bind_meeting(p_south["project_id"], "s1", "2026-04-16", sequence_no=1)
+
+        d1 = self.dg.create_decision("harbor", "预算上限120万元", meeting_id="h1", topic_key="budget", status="active")
+        d2 = self.dg.create_decision("harbor", "预算上限135万元", meeting_id="h2", topic_key="budget", status="active")
+        d3 = self.dg.create_decision("harbor", "预算上限128万元", meeting_id="h3", topic_key="budget", status="active")
+        d_prop = self.dg.create_decision("harbor", "建议提高至140万元", meeting_id="h3", topic_key="budget", status="proposed")
+        d_south = self.dg.create_decision("south", "南湾预算上限90万元", meeting_id="s1", topic_key="budget", status="active")
+
+        self.dg.add_relation("decision", d2["decision_id"], "supersedes", "decision", d1["decision_id"], reason="光纤施工延期")
+        self.dg.add_relation("decision", d3["decision_id"], "supersedes", "decision", d2["decision_id"], reason="成本优化")
+        self.dg.add_relation("decision", d3["decision_id"], "rejects", "decision", d_prop["decision_id"], reason="财务反对")
+
+        # Cross-project linking must fail!
+        with self.assertRaises(ValueError):
+            self.dg.add_relation("decision", d3["decision_id"], "supersedes", "decision", d_south["decision_id"])
+
+        active_h = self.dg.active_decisions("harbor")
+        self.assertEqual([d["decision_id"] for d in active_h], [d3["decision_id"]])
+        self.assertEqual(active_h[0]["supersedes_count"], 1)
+        self.assertEqual(self.dg.get_decision(d1["decision_id"])["status"], "superseded")
+        self.assertEqual(self.dg.get_decision(d_prop["decision_id"])["status"], "rejected")
+        self.assertEqual(len(self.dg.active_decisions("south")), 1)
+
+        tl = self.dg.decision_timeline(d3["decision_id"])
+        self.assertEqual([d["decided_at"] for d in tl["decisions"]], ["2026-04-02", "2026-04-09", "2026-04-16", "2026-04-16"])
+        self.assertEqual(len(tl["relations"]), 3)
+
+    def test_idempotent_import_and_status_inference(self):
+        self.dg.create_project("测试项目", project_id="p1")
+        notes = [
+            {"text": "正式决定采购预算为128万元", "segments": [1, 2]},
+            {"text": "有人提议提前到5月18日，会议没有通过", "segments": [3]},
+            {"text": "建议增加备用电源", "segments": [4]},
+        ]
+        first = self.dg.import_from_minutes("p1", "m1", "t1", notes, meeting_date="2026-04-16")
+        self.assertEqual(len(first["added"]), 3)
+        self.assertEqual(first["skipped"], 0)
+        statuses = {d["status"] for d in first["added"]}
+        self.assertEqual(statuses, {"active", "rejected", "proposed"})
+        second = self.dg.import_from_minutes("p1", "m1", "t1", notes, meeting_date="2026-04-16")
+        self.assertEqual(len(second["added"]), 0)
+        self.assertEqual(second["skipped"], 3)
+
+    def test_stalled_actions_across_three_meetings(self):
+        self.dg.create_project("星港", project_id="harbor")
+        for idx, (mid, dt) in enumerate((("m1", "2026-04-02"), ("m2", "2026-04-09"), ("m3", "2026-04-16")), 1):
+            self.dg.bind_meeting("harbor", mid, dt, sequence_no=idx)
+        a1 = self.meta.create_action("m1", "UPS电池整改", owner="林若冰", status="pending")
+        a2 = self.meta.create_action("m2", "UPS电池整改", owner="林若冰", status="in_progress", related_item_id=a1["item_id"])
+        self.meta.create_action("m3", "UPS电池整改", owner="林若冰", status="in_progress", related_item_id=a2["item_id"])
+        # A completed chain across 3 meetings must NOT be flagged stalled.
+        b1 = self.meta.create_action("m1", "验收方案", owner="周明轩", status="pending")
+        b2 = self.meta.create_action("m2", "验收方案", owner="周明轩", status="in_progress", related_item_id=b1["item_id"])
+        self.meta.create_action("m3", "验收方案", owner="周明轩", status="done", related_item_id=b2["item_id"])
+
+        stalled = self.dg.stalled_actions(self.meta, project_id="harbor", min_meetings=3)
+        self.assertEqual(len(stalled), 1)
+        self.assertEqual(stalled[0]["title"], "UPS电池整改")
+        self.assertEqual(stalled[0]["meeting_count"], 3)
+
+    def test_ai_evolution_proposal_filters_invalid_endpoints(self):
+        self.dg.create_project("P", project_id="p")
+        d1 = self.dg.create_decision("p", "120万", decided_at="2026-04-02")
+        d2 = self.dg.create_decision("p", "135万", decided_at="2026-04-09")
+        fake_client = Mock()
+        fake_client.complete_json.return_value = {
+            "relations": [
+                {"from_id": d2["decision_id"], "relation_type": "supersedes", "to_id": d1["decision_id"], "reason": "延期增预算", "confidence": 0.92},
+                {"from_id": d1["decision_id"], "relation_type": "supersedes", "to_id": d2["decision_id"], "reason": "reversed date rejected", "confidence": 0.9},
+                {"from_id": d2["decision_id"], "relation_type": "supersedes", "to_id": "missing", "reason": "bad", "confidence": 0.9},
+                {"from_id": d2["decision_id"], "relation_type": "supersedes", "to_id": d2["decision_id"], "reason": "self", "confidence": 0.9},
+            ]
+        }
+        res = self.dg.propose_evolution_relations(fake_client, "p", apply=True)
+        self.assertEqual(len(res["proposals"]), 1)
+        self.assertEqual(len(res["applied"]), 1)
+        self.assertEqual(self.dg.get_decision(d1["decision_id"])["status"], "superseded")
+
+    def test_decision_api_routes_end_to_end(self):
+        class FakeService:
+            db = Mock()
+
+        app = create_agent_app(
+            FakeService(), Mock(),
+            graph_factory=lambda *a, **kw: None,
+            workspace_meta=self.meta,
+            decision_graph=self.dg,
+        )
+        client = TestClient(app)
+        p = client.post("/api/decisions/projects", json={"name": "API测试项目"}).json()
+        pid = p["project_id"]
+        self.assertEqual(client.post(f"/api/decisions/projects/{pid}/meetings", json={"meeting_id": "m1", "meeting_date": "2026-04-02"}).status_code, 200)
+        d1 = client.post("/api/decisions", json={"project_id": pid, "title": "旧决定", "meeting_id": "m1"}).json()
+        d2 = client.post("/api/decisions", json={"project_id": pid, "title": "新决定", "decided_at": "2026-04-09"}).json()
+        rel = client.post("/api/decisions/relations", json={"from_id": d2["decision_id"], "relation_type": "supersedes", "to_id": d1["decision_id"], "reason": "调整"})
+        self.assertEqual(rel.status_code, 200)
+        active = client.get(f"/api/decisions/active?project_id={pid}").json()["decisions"]
+        self.assertEqual([x["decision_id"] for x in active], [d2["decision_id"]])
+        tl = client.get(f"/api/decisions/{d2['decision_id']}/timeline")
+        self.assertEqual(tl.status_code, 200)
+        self.assertEqual(len(tl.json()["decisions"]), 2)
+        self.assertEqual(client.delete(f"/api/decisions/projects/{pid}").status_code, 204)
+        self.assertEqual(client.get(f"/api/decisions/{d2['decision_id']}/timeline").status_code, 404)
+
+    def test_query_intent_detection(self):
+        self.assertEqual(self.dg.query_intent("当前仍然有效的决定有哪些？"), "active_decisions")
+        self.assertEqual(self.dg.query_intent("这个项目最初为什么采用A方案，后来为什么改成B？"), "evolution_timeline")
+        self.assertEqual(self.dg.query_intent("哪些待办连续三次会议都没有完成？"), "stalled_actions")
+        self.assertIsNone(self.dg.query_intent("今天天气怎么样？"))
+
+
+if __name__ == "__main__":
+    unittest.main()

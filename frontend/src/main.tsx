@@ -35,11 +35,12 @@ import { Capture, type CaptureMode, Login } from "./Dialogs";
 import { EmptyFolder, Microphone, Spark } from "./Artwork";
 import { MeetingDetail } from "./MeetingDetail";
 import { ActionCenter } from "./ActionCenter";
+import { DecisionTracker } from "./DecisionTracker";
 import { ResponseText, titleOf } from "./display";
 import logo from "../public-logo.svg";
 import "./style.css";
 
-const tabs = ["工作台", "会议库", "待办中心", "AI 问答"] as const;
+const tabs = ["工作台", "会议库", "待办中心", "决策追踪", "AI 问答"] as const;
 type Page = (typeof tabs)[number];
 const icons = [<AppstoreOutlined />, <FolderOpenOutlined />, <CheckSquareOutlined />, <Spark />];
 const suggestions = [
@@ -795,7 +796,7 @@ function App() {
                 aria-current={page === t ? "page" : undefined}
                 onClick={() => {
                   change(t);
-                  if ((t === "会议库" || t === "待办中心") && !w.access) w.setAuthOpen(true);
+                  if ((t === "会议库" || t === "待办中心" || t === "决策追踪") && !w.access) w.setAuthOpen(true);
                 }}
               >
                 {icons[i]}
@@ -919,6 +920,8 @@ function App() {
           />
         ) : page === "待办中心" ? (
           <ActionCenter w={w} view={view} />
+        ) : page === "决策追踪" ? (
+          <DecisionTracker w={w} view={view} />
         ) : (
           <div className="panels">
             {page !== "AI 问答" && (

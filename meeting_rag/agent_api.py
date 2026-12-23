@@ -37,6 +37,7 @@ from .api import (
     install_observability,
     locate_text_source,
     register_action_routes,
+    register_decision_routes,
     register_export_routes,
     register_meeting_routes,
 )
@@ -51,7 +52,8 @@ SSE_AUTH_INTERVAL = 5.0
 
 def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Callable[..., Any]] = None,
                      processing_store: Optional[TaskStore] = None, access_tokens=None,
-                     frontend_dir=None, auth=None, qa_history=None, workspace_meta=None) -> FastAPI:
+                     frontend_dir=None, auth=None, qa_history=None, workspace_meta=None,
+                     decision_graph=None) -> FastAPI:
     """Create an app using already initialized production resources.
 
     ``service`` and ``client`` are injected so tests never load indexes or call
@@ -97,6 +99,16 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 mysql_dsn=mysql_dsn if isinstance(mysql_dsn, str) else None,
             )
     app.state.workspace_meta = workspace_meta
+    if decision_graph is None and processing_store is not None:
+        from .decision_graph import DecisionGraphStore
+        db_path = getattr(processing_store, "db_path", None)
+        mysql_dsn = getattr(processing_store, "mysql_dsn", None)
+        if isinstance(mysql_dsn, str) or isinstance(db_path, (str, Path)):
+            decision_graph = DecisionGraphStore(
+                Path(db_path).parent / "decision_graph.sqlite3" if isinstance(db_path, (str, Path)) else "decision_graph.sqlite3",
+                mysql_dsn=mysql_dsn if isinstance(mysql_dsn, str) else None,
+            )
+    app.state.decision_graph = decision_graph
     app.state.index_loop = None
     minutes_locks = [Lock() for _ in range(32)]
     if frontend_dir is not None:
@@ -205,6 +217,21 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         result_file=lambda task: result_file(task),
         display_minutes=lambda payload: display_minutes(payload),
         current_user=current_user,
+    )
+
+    def decisions_or_503():
+        if app.state.decision_graph is None:
+            raise HTTPException(status_code=503, detail="decision graph store unavailable")
+        return app.state.decision_graph
+
+    register_decision_routes(
+        app,
+        client=client,
+        decisions_or_503=decisions_or_503,
+        meta_or_503=meta_or_503,
+        store_or_503=lambda: store_or_503(),
+        result_file=lambda task: result_file(task),
+        display_minutes=lambda payload: display_minutes(payload),
     )
 
     @app.get("/api/agent/history")

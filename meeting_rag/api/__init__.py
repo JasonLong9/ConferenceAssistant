@@ -1,6 +1,7 @@
 """Focused FastAPI route and schema modules for ConferenceAssistant."""
 
 from .actions import register_action_routes
+from .decisions import register_decision_routes
 from .exports import register_export_routes
 from .meetings import register_meeting_routes
 from .observability import install_observability
@@ -29,6 +30,7 @@ __all__ = [
     "install_observability",
     "locate_text_source",
     "register_action_routes",
+    "register_decision_routes",
     "register_export_routes",
     "register_meeting_routes",
 ]
