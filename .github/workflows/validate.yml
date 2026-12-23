@@ -3,6 +3,7 @@ name: Validate ConferenceAssistant
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -28,13 +29,87 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          python -m pip install -r requirements-rag-databases.txt -r requirements-rag-audio.txt -r requirements-rag-redis.txt python-dotenv requests
-      - name: Offline backend regression
-        run: python -m unittest discover -s tests/rag -p "test_*.py" -v
+          python -m pip install -r requirements-rag-databases.txt -r requirements-rag-audio.txt -r requirements-rag-redis.txt python-dotenv requests ruff coverage
+      - name: Python lint (Ruff high-signal checks)
+        run: ruff check --select E9,F63,F7,F82 meeting_rag scripts tests/rag tests/evaluation
+      - name: Offline backend regression with coverage
+        run: |
+          coverage run --source=meeting_rag -m unittest discover -s tests/rag -p "test_*.py" -v
+          coverage report --skip-empty
+          coverage xml -o coverage.xml
       - name: Evaluation regression
         run: python -m unittest discover -s tests/evaluation -p "test_*.py" -v
       - name: Annotation workflow regression
         run: python -m unittest discover -s tests/annotation -p "test_*.py" -v
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: coverage.xml
+          if-no-files-found: warn
+
+  db-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root_password
+          MYSQL_DATABASE: conferenceassistant_ci
+          MYSQL_USER: ca_ci
+          MYSQL_PASSWORD: ci_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci_root_password"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install DB integration dependencies
+        run: python -m pip install pymysql redis argon2-cffi PyJWT
+      - name: Verify MySQL and Redis stores
+        env:
+          CI_MYSQL_DSN: mysql://ca_ci:ci_password@127.0.0.1:3306/conferenceassistant_ci
+          CI_REDIS_URL: redis://127.0.0.1:6379/0
+        run: |
+          python - <<'PY'
+          import os
+          from meeting_rag.auth import AuthStore
+          from meeting_rag.workspace_meta import WorkspaceMetaStore
+          from meeting_rag.qa_history import QAHistoryStore
+          from meeting_rag.search_cache import RedisSearchCache
+          dsn = os.environ["CI_MYSQL_DSN"]
+          auth = AuthStore(dsn, "ci-secret-key-0123456789abcdef012345")
+          auth.set_user("ci_user", "ci_pass_12345678", ["operator"], [])
+          assert auth.login("ci_user", "ci_pass_12345678")
+          meta = WorkspaceMetaStore("ci_meta.sqlite3", mysql_dsn=dsn)
+          meta.update_meta("m1", starred=True, tags=["ci"])
+          assert meta.all_tags() == ["ci"]
+          hist = QAHistoryStore("ci_hist.sqlite3", mysql_dsn=dsn)
+          hist.save_turn("ci_user", "m1", "q?", {"status": "answered", "answer": "a", "sources": []})
+          assert len(hist.list_turns("ci_user", "m1")) == 1
+          cache = RedisSearchCache.from_url(os.environ["CI_REDIS_URL"])
+          cache.put("ci:k", [["c1", 0.1]])
+          assert cache.get("ci:k", 5) == [["c1", 0.1]]
+          cache.close()
+          print("DB + Redis integration checks passed!")
+          PY
+
   frontend:
     # Playwright 1.56.1 supports Ubuntu 24.04; ubuntu-latest now maps to 26.04.
     runs-on: ubuntu-24.04
@@ -70,10 +145,11 @@ jobs:
           name: conferenceassistant-web
           path: frontend/dist
           if-no-files-found: error
+
   delivery:
     # Continuous delivery of the tested runtime; deployment remains per environment.
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    needs: [backend, frontend]
+    if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && github.event_name != 'pull_request'
+    needs: [backend, db-integration, frontend]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -94,3 +170,21 @@ jobs:
           name: conferenceassistant-runtime
           path: dist/delivery/*
           if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [delivery]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download runtime bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: conferenceassistant-runtime
+          path: dist/delivery
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/delivery/*
+          generate_release_notes: true

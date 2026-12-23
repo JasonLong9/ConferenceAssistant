@@ -1,0 +1,52 @@
+# ConferenceAssistant zero-dependency quickstart Compose profiles.
+#   Demo (zero GPU, zero API key, zero .env):
+#     docker compose -f docker-compose.profiles.yml --profile demo up -d
+#   Lite (SQLite persistent local storage, optional LLM key):
+#     docker compose -f docker-compose.profiles.yml --profile lite up -d
+#   Observability (Prometheus + Grafana for existing 8090 API):
+#     docker compose -f docker-compose.profiles.yml --profile observability up -d
+#   Full production stack (MySQL + Milvus + Redis):
+#     see docs/deployment_v2.md (uses deploy/mysql, deploy/redis, deploy/milvus).
+
+services:
+  demo-api:
+    profiles: ["demo"]
+    build:
+      context: .
+      dockerfile: Dockerfile.demo
+    ports:
+      - "127.0.0.1:8090:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/api/agent/mode', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  lite-api:
+    profiles: ["lite"]
+    build:
+      context: .
+      dockerfile: Dockerfile.demo
+    ports:
+      - "127.0.0.1:8091:8090"
+    environment:
+      - CONFERENCE_MODEL_MODE=${CONFERENCE_MODEL_MODE:-mock}
+      - SILICONFLOW_API_KEY=${SILICONFLOW_API_KEY:-}
+    volumes:
+      - lite_data:/app/.conferenceassistant
+    command: ["python", "-X", "utf8", "-B", "scripts/run_agent_api.py", "--mock", "--host", "0.0.0.0", "--port", "8090", "--processing-db", "/app/.conferenceassistant/processing.sqlite3", "--processing-storage", "/app/.conferenceassistant/storage"]
+
+  prometheus:
+    profiles: ["observability"]
+    extends:
+      file: deploy/observability/docker-compose.observability.yml
+      service: prometheus
+
+  grafana:
+    profiles: ["observability"]
+    extends:
+      file: deploy/observability/docker-compose.observability.yml
+      service: grafana
+
+volumes:
+  lite_data:

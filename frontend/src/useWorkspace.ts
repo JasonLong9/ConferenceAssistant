@@ -7,194 +7,34 @@ import {
   type BackupChunk,
 } from "./recordingBackup";
 
-type ProgressEvent = {
-  stage: string;
-  progress: number;
-  status: string;
-  index_status: string | null;
-  done: boolean;
-};
-type Source = {
-  chunk_id: string;
-  meeting_id: string;
-  content: string;
-  meeting_name: string;
-  speaker_id: string | null;
-  start_time: number | null;
-  end_time: number | null;
-  audio_task_id?: string;
-  task_id?: string;
-  line_start?: number;
-  line_end?: number;
-};
-export type AudioLocation = { taskId: string; start?: number; line?: number; segmentIndex?: number };
-export type Answer = {
-  status: string;
-  answer: string;
-  sources: Source[];
-  message?: string;
-  evidence_reason?: string | null;
-  effective_question?: string;
-  turn_id?: string;
-  created_at?: number;
-};
-export type Turn = {
-  turn_id: string;
-  meeting_id: string;
-  meeting_ids?: string[] | null;
-  task_id?: string | null;
-  question: string;
-  status: string;
-  answer: string;
-  sources: Source[];
-  evidence_reason?: string | null;
-  effective_question?: string;
-  created_at: number;
-  message?: string;
-};
-export type RecentTask = {
-  task_id: string;
-  meeting_id: string;
-  status: string;
-  stage: string;
-  progress: number;
-  index_status: string | null;
-  error?: string | null;
-  created_at: number;
-  updated_at: number;
-};
-export type Meeting = {
-  meeting_id: string;
-  meeting_name: string;
-  status?: string;
-  updated_at?: string;
-  archived?: boolean;
-  starred?: boolean;
-  tags?: string[];
-};
-export type ActionItem = {
-  item_id: string;
-  meeting_id: string;
-  title: string;
-  owner: string;
-  due_date: string;
-  status: string;
-  source_segments: number[];
-  source_task_id?: string | null;
-  group_id?: string;
-  created_at: number;
-  updated_at: number;
-};
-export type ActionCounts = { total: number; pending: number; in_progress: number; done: number; overdue: number };
-export type ActionSummary = {
-  totals: ActionCounts;
-  owners: (ActionCounts & { owner: string })[];
-  meetings: (ActionCounts & { meeting_id: string })[];
-  linked_groups: (ActionCounts & { group_id: string; title: string; meeting_ids: string[] })[];
-};
-export type ActionProgress = {
-  items: ActionItem[];
-  counts?: { total: number; pending: number; in_progress: number; done: number };
-  events: { event_id: string; item_id: string; status: string; note: string; change_kind: string; created_at: number;
-    details?: { actor: string; before: ActionEventValues | null; after: ActionEventValues | null } | null }[];
-};
-type ActionEventValues = Pick<ActionItem, "title" | "owner" | "due_date" | "status" | "group_id">;
+import { friendly, readJson, readSavedSession, streamProgress, writeSavedSession } from "./hooks/helpers";
+import type {
+  ActionCounts,
+  ActionItem,
+  ActionProgress,
+  ActionSummary,
+  Answer,
+  AudioLocation,
+  Meeting,
+  ProgressEvent,
+  RecentTask,
+  Source,
+  Turn,
+} from "./hooks/types";
 
-const SESSION_KEY = "ca.session.v1";
-
-type SavedSession = {
-  token: string;
-  access: "account" | "token";
-  authName: string;
-  scoped: boolean;
+export type {
+  ActionCounts,
+  ActionItem,
+  ActionProgress,
+  ActionSummary,
+  Answer,
+  AudioLocation,
+  Meeting,
+  ProgressEvent,
+  RecentTask,
+  Source,
+  Turn,
 };
-
-function readSavedSession(): SavedSession | null {
-  try {
-    const raw = localStorage.getItem(SESSION_KEY);
-    if (!raw) return null;
-    const data = JSON.parse(raw);
-    if (
-      data &&
-      typeof data.token === "string" &&
-      data.token.trim() &&
-      (data.access === "account" || data.access === "token") &&
-      typeof data.authName === "string"
-    ) {
-      return { token: data.token, access: data.access, authName: data.authName, scoped: Boolean(data.scoped) };
-    }
-  } catch {
-    // Ignore storage access errors in restricted browsers.
-  }
-  return null;
-}
-
-function writeSavedSession(session: SavedSession | null) {
-  try {
-    if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    else localStorage.removeItem(SESSION_KEY);
-  } catch {
-    // Ignore storage quota or privacy-mode errors.
-  }
-}
-
-async function readJson<T>(response: Response): Promise<T> {
-  if (!response.ok) {
-    const messages: Record<number, string> = {
-      401: "用户名或密码不正确，请重试",
-      403: "当前账号无权执行此操作",
-      404: "找不到这场会议或资料",
-      413: "文件过大，请拆分后上传",
-      422: "请检查会议名称、问题长度或文件格式",
-      429: "操作过于频繁，请稍后重试",
-    };
-    throw Error(messages[response.status] || "服务暂时无法响应，请稍后重试");
-  }
-  return response.json();
-}
-
-function friendly(error: unknown) {
-  if (error instanceof Error && error.name === "NotAllowedError") return "请在浏览器中允许使用麦克风";
-  if (error instanceof Error && error.name === "NotFoundError") return "未找到麦克风，请连接设备或改用上传资料";
-  if (error instanceof Error && error.name === "NotReadableError") return "无法使用麦克风，请检查设备是否被其他应用占用";
-  if (error instanceof Error && /^[\u4e00-\u9fff]/.test(error.message)) return error.message;
-  return "连接未完成，请检查网络或稍后重试";
-}
-
-async function streamProgress(
-  response: Response,
-  report: (event: ProgressEvent) => void,
-  onAuthExpired: () => void,
-) {
-  if (!response.ok) await readJson(response);
-  if (!response.body) throw Error("浏览器未收到进度流");
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer = "";
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) throw Error("进度连接提前结束，可重连当前任务");
-      buffer += value;
-      let boundary: number;
-      while ((boundary = buffer.indexOf("\n\n")) !== -1) {
-        const lines = buffer.slice(0, boundary).split("\n");
-        const data = lines.find((line) => line.startsWith("data: "));
-        buffer = buffer.slice(boundary + 2);
-        if (lines.includes("event: auth-expired")) {
-          onAuthExpired();
-          throw Error("访问权限已失效，请重新登录后重连进度");
-        }
-        if (data) {
-          const event: ProgressEvent = JSON.parse(data.slice(6));
-          report(event);
-          if (event.done) return event;
-        }
-      }
-    }
-  } finally {
-    await reader.cancel();
-  }
-}
 
 export function useWorkspace() {
   const [authOpen, setAuthOpen] = useState(false);
