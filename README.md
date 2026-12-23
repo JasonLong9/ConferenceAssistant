@@ -78,6 +78,8 @@ flowchart LR
 
 项目维护公开语料清单、真实接口测试脚本、模型调用量与检索评测。真实会议录音与人工逐字稿保存在本机忽略目录。
 
+评测基线使用 `eval-p0-baseline`、`eval-p1-baseline` 等版本标签，可通过 `git rev-parse <标签>` 获取对应提交并按评测文档复现。受控情境、AI 辅助复核和人工标注语料分别记录。
+
 完整 P0/P1/P2 开发任务、核验依据和剩余质量项见 [开发任务验收清单](docs/acceptance_checklist.md)。
 
 - [P0 可信问答与独立会议评测](docs/p0_evaluation.md) 记录真实中文会议、版本引用、决定待办与问答测试。

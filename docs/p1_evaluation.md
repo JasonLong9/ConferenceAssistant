@@ -98,7 +98,7 @@ GitHub Actions 配置 `.github/workflows/validate.yml` 运行后端离线测试�
 
 本机执行完整后端测试156/156通过（12.531秒），TypeScript/Vite 生产构建通过（31.82秒，生成 `index-DA3EeVHc.js`）。本机真实 Chrome 离线冒烟通过。两个原先对调度延时过于敏感的租约回归改为明确等待任务进入处理、留足心跳间隔并基于数据库实际租约结束时间等待，仍校验原有所有权和恢复语义。
 
-远端首次 CI 后端通过，前端依赖安装因 Playwright 1.56.1 与 Ubuntu 26.04 不兼容失败。将前端 runner 固定至 Ubuntu 24.04 后，历史 GitHub Actions 验证 的后端与前端均已成功，包括浏览器冒烟和构建制品发布，验证代码提交为 `eval-p1-ci`。
+远端首次 CI 后端通过，前端依赖安装因 Playwright 1.56.1 与 Ubuntu 26.04 不兼容失败。将前端 runner 固定至 Ubuntu 24.04 后，后端及前端 CI 均成功，包括浏览器冒烟和构建制品发布，验证版本为 `eval-p1-ci`。
 
 ```powershell
 # 从项目根执行，使用已安装模型、授权测试配置和本机公开语料
