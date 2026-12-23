@@ -10,7 +10,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_FILES = {
-    ".env.example", "README.md", "API_DOCUMENTATION.md", "DEPLOYMENT.md",
+    ".env.example", "README.md", "legacy/README.md", "legacy/API_DOCUMENTATION.md", "legacy/DEPLOYMENT.md",
     "requirements-rag.txt", "requirements-rag-agent.txt", "requirements-rag-audio.txt",
     "requirements-rag-databases.txt", "requirements-rag-redis.txt", "requirements-rag-reranker.txt",
     "scripts/run_agent_api.py", "scripts/run_processing_worker.py", "scripts/setup_auth_admin.py",

@@ -4,6 +4,8 @@
 
 面向中文多人会议的全流程 AI 应用。支持录音和文件上传、本地语音转写、发言人区分、自动会议纪要、决定与待办提取、可追溯的多轮会议问答。
 
+**在线查看代码与实验，或在本机启动 8090 工作台体验完整流程。** 从 [部署指南](docs/deployment_v2.md) 获取配置和启动命令，从 [CI 最新成功运行](https://github.com/JasonLong9/ConferenceAssistant/actions/workflows/validate.yml) 下载带校验值的前端与运行包。
+
 ![会议纪要与原文定位演示（原创模拟数据）](docs/assets/meeting-detail-demo.png)
 
 上图使用原创模拟会议数据，展示历史版本、纪要引用以及点击引用后的原文定位效果。
@@ -13,12 +15,16 @@
 | 验收项目 | 实测变化 |
 | --- | --- |
 | 12 道跨会议问题严格筛查 | 6/12 → 11/12 |
+| 冻结的 11 题 RAG 消融，时间范围 Recall@5 | 纯向量 55.6%，混合检索 63.0% |
+| 92 个音频时间段的 PCM 读取 | 11.794s → 1.222s，波形逐样本一致 |
 | 5 组公开录音专名命中（词表辅助） | 11/17 → 16/17 |
 | 同批音频词表辅助 CER | 16.29% → 14.71% |
 | 正式索引三题检索对照平均耗时 | 固定精排 13.89s，自适应 7.40s |
-| 自动化回归 | 后端 167 项、前端构建、浏览器冒烟测试 |
+| 自动化回归 | 后端与评测测试、前端构建、浏览器冒烟测试 |
 
 上述为冻结的小规模评测，详细数据、标注来源、时延开销和剩余误差见 [扩展评测报告](docs/p2_expanded_evaluation.md) 与 [RAG 消融报告](docs/p1_evaluation.md)。
+
+词表辅助实验合计约 182 秒公开录音；跨会议严格筛查包含真实录音和受控情境，用于衡量事实词组及来源覆盖。引用可定位和回答语义支持分别核验。
 
 ## 核心功能
 
@@ -72,7 +78,7 @@ flowchart LR
 3. 构建前端，启动 FastAPI 和处理 Worker。
 4. 创建本机管理员，打开 [http://127.0.0.1:8090/app/](http://127.0.0.1:8090/app/)。
 
-详细的可复现命令与变量说明见 [部署指南](docs/deployment_v2.md)。根目录旧音频服务及 8080 端口相关说明保留在 [旧 API 文档](API_DOCUMENTATION.md) 和 [历史部署文档](DEPLOYMENT.md)。
+详细的可复现命令与变量说明见 [部署指南](docs/deployment_v2.md)。早期 8080 音频服务、独立实验和对应 Docker 配置归档于 [legacy](legacy/README.md)，现行工作台的数据库 Compose 配置在 `deploy/`。
 
 ## 真实评测与技术对照
 
@@ -94,12 +100,13 @@ flowchart LR
 
 ```powershell
 python -m unittest discover -s tests/rag -p "test_*.py" -v
+python -m unittest discover -s tests/evaluation -p "test_*.py" -v
 Set-Location frontend
 npm ci
 npm run build
 ```
 
-GitHub Actions 在 main、Pull Request 和手动触发时运行后端回归、前端构建及浏览器冒烟测试。main 的两项验证通过后，自动生成并发布完整运行包及 SHA256 校验值，可从 Actions 制品下载部署。真实 Xing 与公开音频评测按需手动运行，避免 CI 泄露会议信息或产生模型费用。
+GitHub Actions 在 main、Pull Request 和手动触发时运行后端及评测回归、前端构建和浏览器冒烟测试。浏览器测试覆盖会议库分页与服务端搜索、问答引用和拒答。main 的验证通过后自动生成并发布完整运行包及 SHA256 校验值，可从 Actions 制品下载部署。真实 Xing 与公开音频评测按需手动运行。
 
 ## 项目结构
 
@@ -111,6 +118,7 @@ GitHub Actions 在 main、Pull Request 和手动触发时运行后端回归、�
 | `eval_data/`、`evaluation/` | 评测清单、检索指标与实验 |
 | `tests/rag/` | 后端自动化测试、离线与真实接口浏览器测试 |
 | `deploy/` | MySQL、Milvus、Redis 配置 |
+| `legacy/` | 早期 8080 音频服务、实验及第三方依赖 |
 | `docs/` | 部署、技术实验与验收文档 |
 
 ## 数据与模型

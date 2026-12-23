@@ -320,42 +320,50 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         has_filters = any(v is not None and v != "" for v in (archived, starred, tag, date_from, date_to))
         try:
             if has_filters:
-                # Walk ready pages so archive/star/tag/date filters work accurately across the library.
-                collected: list[dict[str, Any]] = []
-                next_cur = None
-                for _ in range(10):
+                # The metadata store can be a separate SQLite database. Walk
+                # ordered source pages in bounded batches until the requested
+                # result page is full, keeping the cursor at the last match.
+                from .sql_queries import _decode_cursor, encode_cursor, page_result
+                search = (q or "").strip()
+                tag_key = (tag or "").strip().casefold()
+                scope = ["filtered-meetings", search, archived, starred, tag_key, date_from, date_to]
+                base_scope = ["meetings", search] if search else ["meetings"]
+                next_cur = (encode_cursor(base_scope, list(_decode_cursor(cursor, scope, numeric=False)))
+                            if cursor is not None else None)
+                filtered = []
+                while True:
                     page = await asyncio.to_thread(
                         service.list_meetings, limit=100, cursor=next_cur,
-                        **({"query": q.strip()} if q and q.strip() else {}),
+                        **({"query": search} if search else {}),
                     )
-                    collected.extend(page.get("meetings") or [])
+                    items = page.get("meetings") or []
+                    meta_map = (
+                        await asyncio.to_thread(
+                            app.state.workspace_meta.get_meta_map, [item["meeting_id"] for item in items]
+                        )
+                        if app.state.workspace_meta is not None else {}
+                    )
+                    for item in items:
+                        meta = meta_map.get(item["meeting_id"], {"archived": False, "starred": False, "tags": []})
+                        enriched = {**item, "archived": meta["archived"], "starred": meta["starred"], "tags": meta["tags"]}
+                        if archived is not None and enriched["archived"] is not archived:
+                            continue
+                        if starred is not None and enriched["starred"] is not starred:
+                            continue
+                        if tag_key and not any(t.casefold() == tag_key for t in enriched["tags"]):
+                            continue
+                        day = str(enriched.get("updated_at") or "")[:10]
+                        if date_from and day and day < date_from:
+                            continue
+                        if date_to and day and day > date_to:
+                            continue
+                        filtered.append(enriched)
+                        if len(filtered) > limit:
+                            return page_result(filtered, limit, scope, items_key="meetings",
+                                               time_key="updated_at", id_key="meeting_id")
                     next_cur = page.get("next_cursor")
                     if not next_cur:
-                        break
-                meta_map = (
-                    await asyncio.to_thread(
-                        app.state.workspace_meta.get_meta_map, [item["meeting_id"] for item in collected]
-                    )
-                    if app.state.workspace_meta is not None else {}
-                )
-                tag_key = (tag or "").strip().casefold()
-                filtered = []
-                for item in collected:
-                    meta = meta_map.get(item["meeting_id"], {"archived": False, "starred": False, "tags": []})
-                    enriched = {**item, "archived": meta["archived"], "starred": meta["starred"], "tags": meta["tags"]}
-                    if archived is not None and enriched["archived"] is not archived:
-                        continue
-                    if starred is not None and enriched["starred"] is not starred:
-                        continue
-                    if tag_key and not any(t.casefold() == tag_key for t in enriched["tags"]):
-                        continue
-                    day = str(enriched.get("updated_at") or "")[:10]
-                    if date_from and day and day < date_from:
-                        continue
-                    if date_to and day and day > date_to:
-                        continue
-                    filtered.append(enriched)
-                return {"meetings": filtered[:limit], "next_cursor": None}
+                        return {"meetings": filtered, "next_cursor": None}
 
             if q is not None and q.strip():
                 result = await asyncio.to_thread(service.list_meetings, limit=limit, cursor=cursor, query=q.strip())

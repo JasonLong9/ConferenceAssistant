@@ -1,0 +1,7 @@
+**
+!legacy/
+!legacy/*.py
+!legacy/requirements.txt
+!legacy/Dockerfile
+!meeting_rag/
+!meeting_rag/*.py

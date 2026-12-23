@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from meeting_rag.agent_api import create_agent_app
 from meeting_rag.processing import TaskStore
 from meeting_rag.service import RagService
+from meeting_rag.workspace_meta import WorkspaceMetaStore
 from meeting_rag.sql_queries import (
     TASK_STATUS_SQL, encode_cursor,
     meeting_page_query, task_page_query,
@@ -41,6 +42,36 @@ class SQLQueryTests(unittest.TestCase):
         self.assertEqual([r["meeting_id"] for r in first["meetings"] + second["meetings"]],
                          ["m4", "m3", "m2", "m1"])
         self.assertIsNone(second["next_cursor"])
+
+    def test_filtered_library_pages_include_old_meetings(self):
+        with self.service.db:
+            self.service.db.executemany(
+                "INSERT INTO meetings(meeting_id,meeting_name,ready_version,status,updated_at) VALUES (?,?,?,?,?)",
+                [(f"old-{i:04}", f"项目会议 {i}", "v", "ready", "2025-01-01 00:00:00")
+                 for i in range(1001)],
+            )
+        meta = WorkspaceMetaStore(self.root / "metadata.db")
+        meta.update_meta("old-0000", starred=True, tags=["专项"])
+        meta.update_meta("old-1000", archived=True)
+        with TestClient(create_agent_app(self.service, object(), workspace_meta=meta)) as api:
+            route = "/api/agent/meetings/page"
+            params = {"limit": 50, "archived": "false", "date_from": "2025-01-01", "date_to": "2025-01-01"}
+            seen = []
+            while True:
+                response = api.get(route, params=params)
+                self.assertEqual(response.status_code, 200)
+                page = response.json()
+                seen.extend(row["meeting_id"] for row in page["meetings"])
+                if not page["next_cursor"]:
+                    break
+                params["cursor"] = page["next_cursor"]
+                self.assertEqual(api.get(route, params={**params, "archived": "true"}).status_code, 422)
+            self.assertEqual(seen, [f"old-{i:04}" for i in range(999, -1, -1)])
+            rare = api.get(route, params={"starred": "true", "tag": "专项", "archived": "false"}).json()
+            self.assertEqual([row["meeting_id"] for row in rare["meetings"]], ["old-0000"])
+            found = api.get(route, params={"q": "old-0000"}).json()
+            self.assertEqual([row["meeting_id"] for row in found["meetings"]], ["old-0000"])
+            self.assertIsNone(rare["next_cursor"])
 
     def test_task_filter_ties_empty_and_public_projection(self):
         first = self.store.list_tasks("m1", limit=2)

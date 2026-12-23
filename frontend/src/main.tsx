@@ -368,6 +368,25 @@ function Assistant({
     w.setQuestion(text);
     input.current?.focus();
   };
+  const selectedIds = cross ? w.qaMeetingIds : (w.meeting ? [w.meeting] : []);
+  const qaOptions = new Map(w.qaMeetings.map(m => [m.meeting_id, titleOf(m.meeting_name || m.meeting_id)]));
+  for (const id of selectedIds) {
+    const item = w.allMeetings.find(m => m.meeting_id === id) || w.meetings.find(m => m.meeting_id === id);
+    if (!qaOptions.has(id)) qaOptions.set(id, titleOf(item?.meeting_name || id));
+  }
+  const options = Array.from(qaOptions, ([value, label]) => ({ value, label }));
+  const renderMeetingPopup = (menu: React.ReactNode) => (
+    <>
+      {menu}
+      {w.qaNextCursor && (
+        <Button type="text" block loading={w.loadingQaMeetings}
+          onMouseDown={event => event.preventDefault()}
+          onClick={() => void w.loadQaMeetings(w.qaNextCursor ?? undefined)}>
+          加载更多会议
+        </Button>
+      )}
+    </>
+  );
   const scopeLabel = cross ? `已选 ${w.qaMeetingIds.length} 场会议` : scope
     ? titleOf(
         (w.allMeetings.find((m) => m.meeting_id === scope) || w.meetings.find((m) => m.meeting_id === scope))
@@ -416,11 +435,10 @@ function Assistant({
       {cross ? (
         <div className="stack">
           <Select mode="multiple" aria-label="选择跨会议范围" placeholder="选择 2–8 场会议"
-            maxCount={8} showSearch allowClear optionFilterProp="label"
-            value={w.qaMeetingIds} onChange={w.setQaMeetingIds}
-            options={(w.allMeetings.length ? w.allMeetings : w.meetings).map(m => ({
-              label: titleOf(m.meeting_name || m.meeting_id), value: m.meeting_id
-            }))} />
+            maxCount={8} showSearch allowClear filterOption={false}
+            searchValue={w.qaSearch} onSearch={w.setQaSearch}
+            value={w.qaMeetingIds} onChange={ids => { w.setQaMeetingIds(ids); w.setQaSearch(""); }}
+            loading={w.loadingQaMeetings} options={options} popupRender={renderMeetingPopup} />
             <Alert type="info" showIcon message="可以比较不同会议的正式决定、变更和待办进展，引用将指向各自原文。" />
             <Space wrap>
               <Button size="small" onClick={() => choose("这些会议中同一事项的决定有哪些冲突或变更？哪些是后来确认的决定？")}>比较决定变化</Button>
@@ -443,27 +461,17 @@ function Assistant({
           allowClear
           showSearch
           placeholder="全部授权会议"
-          optionFilterProp="label"
+          filterOption={false}
+          searchValue={w.qaSearch}
+          onSearch={w.setQaSearch}
           suffixIcon={<DownOutlined />}
           prefix={<FolderOpenOutlined />}
           value={w.meeting || undefined}
-          loading={w.loadingMeetings}
-          options={(w.allMeetings.length ? w.allMeetings : w.meetings).map((m) => ({
-            label: titleOf(m.meeting_name || m.meeting_id),
-            value: m.meeting_id,
-          }))}
+          loading={w.loadingQaMeetings}
+          options={options}
           notFoundContent={!w.access ? "登录后可选择会议" : "暂无可用会议"}
-          onChange={(v) => w.setMeeting(v || "")}
-          popupRender={(menu) => (
-            <>
-              {menu}
-              {w.nextMeetingCursor && (
-                <Button type="text" block loading={w.loadingMeetings} onClick={() => w.refresh(true)}>
-                  加载更多会议
-                </Button>
-              )}
-            </>
-          )}
+          onChange={(v) => { w.setMeeting(v || ""); w.setQaSearch(""); }}
+          popupRender={renderMeetingPopup}
         />
       )}
       {w.qaTaskId && (

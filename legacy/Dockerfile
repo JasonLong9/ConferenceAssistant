@@ -13,13 +13,14 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # 复制requirements文件
-COPY requirements.txt .
+COPY legacy/requirements.txt .
 
 # 安装Python依赖
 RUN pip install --no-cache-dir -r requirements.txt
 
 # 复制项目文件
-COPY . .
+COPY legacy/ .
+COPY meeting_rag/ meeting_rag/
 
 # 创建必要的目录
 RUN mkdir -p outputs models logs

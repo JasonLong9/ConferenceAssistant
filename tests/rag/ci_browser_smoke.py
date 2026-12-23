@@ -7,6 +7,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import uvicorn
 
@@ -14,14 +15,9 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 from meeting_rag.agent_api import create_agent_app
-from meeting_rag.mock_demo import _Graph, _Service
+from meeting_rag.mock_demo import _Graph
 from meeting_rag.processing import TaskStore
-
-
-class SmokeService(_Service):
-    def list_meetings(self, **kwargs):
-        return {"meetings": [{"meeting_id": "mock-meeting", "meeting_name": "Mock Planning Meeting",
-                              "status": "ready", "updated_at": "2026-01-01"}], "next_cursor": None}
+from meeting_rag.service import RagService
 
 
 def main():
@@ -29,7 +25,14 @@ def main():
     port = int(os.environ.get("CI_TEST_PORT", "18190"))
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory)
-        app = create_agent_app(SmokeService(), object(), graph_factory=lambda *a, **k: _Graph(),
+        service = RagService(path / "rag.sqlite3", SimpleNamespace(identity="browser-smoke"))
+        with service.db:
+            service.db.executemany(
+                "INSERT INTO meetings(meeting_id,meeting_name,ready_version,status,updated_at) VALUES (?,?,?,?,?)",
+                [(f"meeting-{i:04}", f"示例会议 {i:04}", "v", "ready", "2026-01-02 00:00:00")
+                 for i in range(1001)] + [("mock-meeting", "Mock Planning Meeting", "v", "ready", "2026-01-01 00:00:00")],
+            )
+        app = create_agent_app(service, object(), graph_factory=lambda *a, **k: _Graph(),
                                processing_store=TaskStore(path / "jobs.sqlite3", path / "storage"),
                                access_tokens={token: None}, frontend_dir=ROOT / "frontend/dist")
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
@@ -47,6 +50,7 @@ def main():
         finally:
             server.should_exit = True
             thread.join(10)
+            service.close()
 
 
 if __name__ == "__main__":

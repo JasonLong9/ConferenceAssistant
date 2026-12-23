@@ -31,6 +31,10 @@ jobs:
           python -m pip install -r requirements-rag-databases.txt -r requirements-rag-audio.txt -r requirements-rag-redis.txt python-dotenv requests
       - name: Offline backend regression
         run: python -m unittest discover -s tests/rag -p "test_*.py" -v
+      - name: Evaluation regression
+        run: python -m unittest discover -s tests/evaluation -p "test_*.py" -v
+      - name: Annotation workflow regression
+        run: python -m unittest discover -s tests/annotation -p "test_*.py" -v
   frontend:
     # Playwright 1.56.1 supports Ubuntu 24.04; ubuntu-latest now maps to 26.04.
     runs-on: ubuntu-24.04

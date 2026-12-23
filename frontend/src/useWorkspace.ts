@@ -243,6 +243,11 @@ export function useWorkspace() {
   const [uploadHotwords, setUploadHotwords] = useState("");
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [allMeetings, setAllMeetings] = useState<Meeting[]>([]);
+  const [qaSearch, setQaSearch] = useState("");
+  const [qaMeetings, setQaMeetings] = useState<Meeting[]>([]);
+  const [qaNextCursor, setQaNextCursor] = useState<string | null>(null);
+  const [loadingQaMeetings, setLoadingQaMeetings] = useState(false);
+  const qaMeetingRequest = useRef<AbortController | null>(null);
   const [librarySearch, setLibrarySearch] = useState("");
   const [archivedFilter, setArchivedFilter] = useState<"active" | "archived" | "all">("active");
   const [starredOnly, setStarredOnly] = useState(false);
@@ -300,6 +305,7 @@ export function useWorkspace() {
       historyRequest.current?.abort();
       stream.current?.abort();
       meetingRequest.current?.abort();
+      qaMeetingRequest.current?.abort();
       recorder.current?.stream.getTracks().forEach((track) => track.stop());
     },
     [],
@@ -368,11 +374,48 @@ export function useWorkspace() {
         cur = page.next_cursor;
         if (!cur) break;
       }
-      setAllMeetings(collected);
+      setAllMeetings(previous => [...new Map([...previous, ...collected].map(item => [item.meeting_id, item])).values()]);
     } catch {
       // Non-blocking; filtered library list remains available.
     }
   }
+
+  async function loadQaMeetings(cursor?: string) {
+    if (!access || scoped) return;
+    qaMeetingRequest.current?.abort();
+    const controller = new AbortController();
+    qaMeetingRequest.current = controller;
+    const params = new URLSearchParams({ limit: "50" });
+    if (cursor) params.set("cursor", cursor);
+    if (qaSearch.trim()) params.set("q", qaSearch.trim());
+    setLoadingQaMeetings(true);
+    try {
+      const page = await readJson<{ meetings: Meeting[]; next_cursor: string | null }>(
+        await request(`/api/agent/meetings/page?${params}`, { signal: controller.signal }),
+      );
+      if (controller.signal.aborted) return;
+      setQaMeetings(previous => [...new Map([...(cursor ? previous : []), ...page.meetings]
+        .map(item => [item.meeting_id, item])).values()]);
+      setAllMeetings(previous => [...new Map([...previous, ...page.meetings]
+        .map(item => [item.meeting_id, item])).values()]);
+      setQaNextCursor(page.next_cursor);
+    } catch (e) {
+      if (!controller.signal.aborted) setError(friendly(e));
+    } finally {
+      if (qaMeetingRequest.current === controller) setLoadingQaMeetings(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!access || scoped) return;
+    setQaNextCursor(null);
+    setQaMeetings([]);
+    const timer = window.setTimeout(() => void loadQaMeetings(), qaSearch ? 220 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      qaMeetingRequest.current?.abort();
+    };
+  }, [access, token, scoped, qaSearch]);
 
   async function loadTags() {
     if (!access || scoped) return;
@@ -639,7 +682,12 @@ export function useWorkspace() {
     setScoped(false);
     setAuthName("");
     setMeetings([]);
+    qaMeetingRequest.current?.abort();
     setAllMeetings([]);
+    setQaSearch("");
+    setQaMeetings([]);
+    setQaNextCursor(null);
+    setLoadingQaMeetings(false);
     setActions([]);
     setActionSummary(undefined);
     setAllTags([]);
@@ -697,6 +745,7 @@ export function useWorkspace() {
       setCompletedUpload({ name, taskId: id });
       await loadMeetings(undefined, librarySearch);
       void loadAllMeetings();
+      void loadQaMeetings();
     }
     void loadRecentTasks(false);
   }
@@ -1042,6 +1091,7 @@ export function useWorkspace() {
     setAllMeetings((previous) =>
       previous.map((item) => (item.meeting_id === meetingId ? { ...item, ...updated } : item)),
     );
+    setQaMeetings(previous => previous.map(item => item.meeting_id === meetingId ? { ...item, ...updated } : item));
     return updated;
   }
 
@@ -1138,6 +1188,7 @@ export function useWorkspace() {
     if (!res.ok && res.status !== 204) await readJson(res);
     setMeetings((previous) => previous.filter((item) => item.meeting_id !== meetingId));
     setAllMeetings((previous) => previous.filter((item) => item.meeting_id !== meetingId));
+    setQaMeetings(previous => previous.filter(item => item.meeting_id !== meetingId));
     setActions((previous) => previous.filter((item) => item.meeting_id !== meetingId));
     if (meeting.trim() === meetingId) {
       setMeeting("");
@@ -1209,7 +1260,10 @@ export function useWorkspace() {
     void loadMeetings(more ? (nextMeetingCursor ?? undefined) : undefined).catch((e) =>
       setError(friendly(e)),
     );
-    if (!more) void loadAllMeetings();
+    if (!more) {
+      void loadAllMeetings();
+      void loadQaMeetings();
+    }
   }
 
   function resetTask() {
@@ -1258,6 +1312,12 @@ export function useWorkspace() {
     setQaMeetingIds,
     meetings,
     allMeetings,
+    qaSearch,
+    setQaSearch,
+    qaMeetings,
+    qaNextCursor,
+    loadingQaMeetings,
+    loadQaMeetings,
     renameMeeting,
     updateMeetingMeta,
     deleteMeeting,
