@@ -10,7 +10,7 @@ from pathlib import Path
 
 from .media import PermanentProcessingError, media_tool
 
-ASR_VERSION = "whisper-beam3-batched-v6"
+ASR_VERSION = "whisper-beam3-batched-v7"
 GAP_RECOVERY_VERSION = "sensevoice-voiced-gaps-v2"
 OVERLAP_RECOVERY_VERSION = "pyannote-confirmation-dual-v1"
 SAMPLE_RATE = 16000

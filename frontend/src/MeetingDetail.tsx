@@ -19,7 +19,7 @@ import { Spark } from "./Artwork";
 import { clock, readable, titleOf, transcriptLines, voice } from "./display";
 import type { AudioLocation, Workspace } from "./useWorkspace";
 
-type Segment = { text: string; start?: number; end?: number; line_start?: number; line_end?: number; speaker_id?: string; recovered_from_overlap?: boolean };
+type Segment = { text: string; start?: number; end?: number; line_start?: number; line_end?: number; speaker_id?: string; recovered_from_overlap?: boolean; recovered_from_context?: boolean };
 type Note = { text: string; segments: number[]; manual?: boolean };
 type Result = {
   meeting_id: string;
@@ -162,7 +162,6 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
-    let blobUrl = "";
     async function read() {
       setMissing("");
       setMediaError(false);
@@ -209,12 +208,13 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
       setUrl("");
       if (data.has_audio) {
         try {
-          const media = await request(base + "/audio", { signal });
+          // The authenticated session endpoint sets a path-scoped HttpOnly
+          // cookie so the browser can stream and seek with native Range
+          // requests without fetching the entire recording into memory.
+          const media = await request(base + "/audio/session", { method: "POST", signal });
           if (!media.ok) throw Error();
-          const body = await media.blob();
           if (!signal.aborted) {
-            blobUrl = URL.createObjectURL(body);
-            setUrl(blobUrl);
+            setUrl(base + "/audio");
           }
         } catch {
           if (!signal.aborted) setMediaError(true);
@@ -226,7 +226,6 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
     });
     return () => {
       controller.abort();
-      if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
   }, [id, request, audioLocation, selectedTaskId]);
 
@@ -622,7 +621,7 @@ export function MeetingDetail({ w, id, ask, audioLocation, onRename, onDelete }:
                       <span>
                         {s.start != null ? (
                           <>
-                            <b>{s.recovered_from_overlap ? "多人同时发言" : voice(s.speaker_id)}</b> {url && <PlayCircleOutlined />}
+                            <b>{s.recovered_from_context ? "录音复核补充" : s.recovered_from_overlap ? "多人同时发言" : voice(s.speaker_id)}</b> {url && <PlayCircleOutlined />}
                             {clock(s.start)}
                           </>
                         ) : (

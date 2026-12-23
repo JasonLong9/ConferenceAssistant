@@ -777,6 +777,7 @@ class MaterialProcessor:
                     segments = reconcile_gap_rows(source, segments, recognize)
                 segments = recover_short_gaps(source, segments, recognize, self.transcriber.verify_audio,
                                               duration=plan[-1]["end"])
+                from .asr_review import recover_contextual_closures
                 if self.minutes_client is not None:
                     from .asr_review import review_contextual_terms
                     try:
@@ -784,6 +785,10 @@ class MaterialProcessor:
                                                            self.transcriber.verify_audio, hotwords=asr_hotwords)
                     except Exception as exc:
                         logger.warning("Contextual term review unavailable (%s)", type(exc).__name__)
+                try:
+                    segments = recover_contextual_closures(source, segments, recognize, self.transcriber.verify_audio)
+                except Exception as exc:
+                    logger.warning("Closure speech review unavailable (%s)", type(exc).__name__)
             finish_phase("speech_review")
             if config.get("speaker_model"):
                 from .audio_speakers import SpeakerClusterer

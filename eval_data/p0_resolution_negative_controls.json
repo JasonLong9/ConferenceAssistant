@@ -1,0 +1,11 @@
+{
+  "description": "补充的纪要负对照。五组 OpenFormosa/parliament 公开人工逐字稿片段原用于问答和专名评测，本轮固定为当前决定、待办提取的负对照。片段不代表完整会议。人工逐字稿只用于验收，不用于模型输入。",
+  "source": "https://huggingface.co/datasets/OpenFormosa/parliament",
+  "fixtures": [
+    {"key": "parl_disaster", "duration_seconds": 66, "decision_count": 0, "action_count": 0, "note": "追问历史报告、责任分工和已有决议，片段未敲定新的处置。"},
+    {"key": "parl_law", "duration_seconds": 30.33, "decision_count": 0, "action_count": 0, "note": "质询制度缺陷和假设修法路径，没有实际交办。"},
+    {"key": "parl_cleanup", "duration_seconds": 33.14, "decision_count": 0, "action_count": 0, "note": "质询已报告的清理进度，无当场新决定。"},
+    {"key": "parl_subsidy", "duration_seconds": 11.96, "decision_count": 0, "action_count": 0, "note": "回顾不同机关此前提出或决定的年限，无当场新决定。"},
+    {"key": "parl_security", "duration_seconds": 41, "decision_count": 0, "action_count": 0, "note": "描述区域安全背景和既有沟通渠道，无当场新任务。"}
+  ]
+}

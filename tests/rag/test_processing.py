@@ -18,6 +18,26 @@ from meeting_rag.agent_api import create_agent_app
 
 
 class AudioGapRecoveryTests(unittest.TestCase):
+    def test_contextual_closure_requires_agreement_and_preserves_rows(self):
+        import numpy as np
+        from meeting_rag.asr_review import recover_contextual_closures, shared_closure_phrase
+        first = "请委员到分工小组间讨论"
+        second = "请委员到分工小组提案讨论"
+        self.assertEqual(shared_closure_phrase(first, second), "请委员到分工小组…讨论")
+        self.assertEqual(shared_closure_phrase("建议提交小组讨论", "建议不提交小组讨论"), "")
+        self.assertEqual(shared_closure_phrase("提交小组讨论", "不提交小组讨论"), "")
+        self.assertEqual(shared_closure_phrase("报告通过", "报告公布"), "")
+        rows = [{"start": 1, "end": 4, "text": "当中提到的各项建议"},
+                {"start": 4, "end": 5, "text": "好"},
+                {"start": 5, "end": 8, "text": "供销组间矛盾"},
+                {"start": 8, "end": 10, "text": "继续"}]
+        with patch("meeting_rag.audio_speakers.decode", return_value=np.zeros(120 * 16000)):
+            result = recover_contextual_closures("public.wav", rows, lambda _: first, lambda *_: second)
+        self.assertTrue(all(row in result for row in rows))
+        additions = [row for row in result if row.get("recovered_from_context")]
+        self.assertEqual(len(additions), 1)
+        self.assertIn("分工小组", additions[0]["text"])
+
     def test_overlap_recovery_preserves_original_and_requires_dual_confirmation(self):
         import numpy as np
         from unittest.mock import Mock

@@ -937,7 +937,9 @@ class DecisionGraphStore:
             topic = re.search(r"(?:有效|现行|生效)(?:的)?(.{1,6}?)(?:决定|决策|决议)", question)
             if topic:
                 keyword = topic.group(1).strip("的")
-                items = [d for d in items if keyword in (d["title"] + d["topic_key"] + d["summary"])]
+                if keyword and keyword not in {"所有", "全部", "各项", "各个", "一切", "每项", "每个"}:
+                    keyword = re.sub(r"^(?:所有|全部|各项|各个)的", "", keyword)
+                    items = [d for d in items if keyword in (d["title"] + d["topic_key"] + d["summary"])]
             if not items:
                 return None
             for d in items:

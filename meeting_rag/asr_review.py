@@ -2,6 +2,7 @@
 
 import json
 import logging
+import math
 import re
 from concurrent.futures import ThreadPoolExecutor
 from difflib import SequenceMatcher
@@ -12,6 +13,11 @@ from .audio_speakers import AudioWindowReader, decode, suspicious_text
 
 REVIEW_CUES = re.compile(r"请|請|负责|負責|责任|責任|提交|发送|發送|报告|報告|调查|調查|决定|決定|安排|计划|計劃|措施|问题|問題|筹备|委员会|委員|小组|小組|部门|部門|单位|單位|工作|准备|準備|完成|表决|表決|议案|議案|审议|審議|通过|通過|主席|先生|女士|品牌|商品|销售|銷售|[\u4e00-\u9fff]{2,6}部")
 PROTECTED = re.compile(r"不|没|未|无|否|同意|通过|取消|解除|列管|继续|停止|批准|备查")
+_CLOSURE_CUE = re.compile(r"各[項项].{0,5}(?:建議|建议)|(?:相關|相关).{0,5}(?:建議|建议)|"
+                          r"(?:本案|這案|这案|這一案|这一案).{0,10}(?:報告|报告)|"
+                          r"(?:現在|现在|今天).{0,6}(?:就|予)")
+_ACTION_PHRASE = re.compile(r"讨论|提交|提案|落实|办理|汇报|研究|完成|整理|批准|通过|备查|列管|下次报告")
+_ENTITY_PHRASE = re.compile(r"小组|委员会|办公室|部门|单位|局|处|方案|计划|报告|议案|指标|建议")
 
 
 @lru_cache(maxsize=1)
@@ -75,6 +81,105 @@ def term_alternatives(original, independent, *, allow_edges=False, allow_length_
         if original[left:right] == original_chars[a:b]:
             proposals.append((left, right, independent_chars[c:d]))
     return proposals
+
+
+def shared_closure_phrase(first, second):
+    """Return only mutually recognized phrases, leaving disagreement explicit.
+
+    The two readings can have different word boundaries. A short institution
+    name alone is insufficient: an agreed action and subject must occur close
+    together, and the two versions must agree on polarity and numbers.
+    """
+    a, b = (_canonical(re.sub(r"[^一-鿿0-9]", "", value)) for value in (first, second))
+    if not a or not b:
+        return ""
+    groups = []
+    for block in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+        if block.size < 2:
+            continue
+        if groups and (block.a - groups[-1][-1].a - groups[-1][-1].size <= 6
+                       and block.b - groups[-1][-1].b - groups[-1][-1].size <= 6):
+            groups[-1].append(block)
+        else:
+            groups.append([block])
+    candidates = []
+    critical = re.compile(r"不|没|未|无|否|同意|通过|取消|解除|列管|继续|停止|批准|备查|[0-9零〇一二三四五六七八九十百千万亿]")
+    for group in groups:
+        first_block, last = group[0], group[-1]
+        left = a[max(0, first_block.a - 3):last.a + last.size + 3]
+        right = b[max(0, first_block.b - 3):last.b + last.size + 3]
+        if critical.findall(left) != critical.findall(right):
+            continue
+        parts = [a[block.a:block.a + block.size] for block in group]
+        if sum(map(len, parts)) < 6 or max(map(len, parts)) < 4:
+            continue
+        text = "…".join(parts)
+        if _ACTION_PHRASE.search(text) and _ENTITY_PHRASE.search(text):
+            candidates.append((sum(map(len, parts)), text))
+    return max(candidates, default=(0, ""))[1]
+
+
+def recover_contextual_closures(path, rows, recognize, verify):
+    """Recover missed closure phrases using two independent audio readings.
+
+    Keep the original rows, supplement only corroborated material within a
+    bounded audio interval. Trigger on explicit agenda/closing expressions
+    followed by fragmentary transcription or a gap.
+    """
+    reader = AudioWindowReader(path)
+    additions = []
+    last_end = -1.0
+    for index, row in enumerate(rows):
+        if not _CLOSURE_CUE.search(row.get("text", "")) or row.get("end") is None:
+            continue
+        following = [r for r in rows[index + 1:index + 5] if r.get("start") is not None and r.get("end") is not None]
+        if len(following) < 2:
+            continue
+        if not any(len(re.sub(r"[^\w]", "", r["text"])) <= 5 for r in following):
+            continue
+        start = max(0, row["end"] - 0.5)
+        end = min(start + 14, following[min(2, len(following) - 1)]["end"] + 0.5)
+        if start < last_end or end - start < 2:
+            continue
+        broad_start = max(0, min(row["start"], start) - 2)
+        try:
+            narrow = reader.read(start, end)
+            broad = reader.read(broad_start, end + 1.5)
+            candidate = recognize(narrow).strip()
+            other = verify(broad, candidate).strip()
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Closure audio review unavailable (%s)", type(exc).__name__)
+            continue
+        agreed = "" if suspicious_text(candidate) or suspicious_text(other) else shared_closure_phrase(candidate, other)
+        if not agreed:
+            # Recognition can change when a word starts exactly on a decode
+            # boundary. Recheck once with a slightly shifted independent window.
+            aligned_start, aligned_end = math.ceil(start), math.ceil(end)
+            if aligned_end - aligned_start < 2:
+                continue
+            try:
+                shifted = reader.read(aligned_start, aligned_end)
+                alternate = recognize(shifted).strip()
+                if not suspicious_text(alternate) and not suspicious_text(other):
+                    agreed = shared_closure_phrase(alternate, other)
+                    if agreed:
+                        start, end, narrow = aligned_start, aligned_end, shifted
+            except Exception as exc:
+                logging.getLogger(__name__).warning("Shifted closure review unavailable (%s)", type(exc).__name__)
+        if not agreed:
+            continue
+        # A confirmation already in the surrounding transcript is not a new row.
+        existing = _canonical(re.sub(r"[^\w]", "", "".join(r["text"] for r in [row, *following])))
+        parts = agreed.split("…")
+        if all(part in existing for part in parts):
+            continue
+        actual_end = min(end, start + len(narrow) / 16000)
+        if actual_end - start < 2:
+            continue
+        additions.append({"start": start, "end": actual_end, "text": agreed,
+                          "speaker_id": "Unknown", "recovered_from_context": True})
+        last_end = actual_end
+    return sorted([*rows, *additions], key=lambda row: (row["start"], row["end"]))
 
 
 def review_contextual_terms(path, rows, recognize, client, verify=None, *, hotwords=""):

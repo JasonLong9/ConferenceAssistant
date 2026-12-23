@@ -100,6 +100,7 @@ flowchart LR
 完整 P0/P1/P2 开发任务、核验依据和剩余质量项见 [开发任务验收清单](docs/acceptance_checklist.md)。
 
 - [P0 可信问答与独立会议评测](docs/p0_evaluation.md) 记录真实中文会议、版本引用、决定待办与问答测试。
+- [纪要提取与录音复核专项](docs/p0_resolution_quality.md) 记录 V3 冻结评测与同一小时级录音的决定、待办、引用及耗时对照。
 - [P1 中文转写及 RAG 消融实验](docs/p1_evaluation.md) 对比中文专名、转写误差、处理速度、不同检索模式及模型调用成本。
 - [历史离线精排实验](docs/offline_reranker.md) 和 [混合检索与数据库验证](docs/milvus_mysql_retrieval.md) 提供原始技术选型实验。
 

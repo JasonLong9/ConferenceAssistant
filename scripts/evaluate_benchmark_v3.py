@@ -81,6 +81,37 @@ def check_item_match(text: str, groups: list[list[str]]) -> bool:
     return all(any(norm(term) in cleaned for term in group) for group in groups)
 
 
+def reference_alignment(texts, annotations):
+    """One-to-one lexical alignment with the frozen reference checklist.
+
+    An unmatched output may still be a legitimate item outside the checklist.
+    These scores describe checklist alignment, not open-world semantic F1.
+    """
+    edges = [[i for i, item in enumerate(annotations) if check_item_match(text, item["must_include"])] for text in texts]
+    matched_to = {}
+
+    def assign(output_index, visited):
+        for ref_index in edges[output_index]:
+            if ref_index in visited:
+                continue
+            visited.add(ref_index)
+            if ref_index not in matched_to or assign(matched_to[ref_index], visited):
+                matched_to[ref_index] = output_index
+                return True
+        return False
+
+    for index in range(len(texts)):
+        assign(index, set())
+    matched = len(matched_to)
+    precision = matched / len(texts) if texts else None
+    recall = matched / len(annotations) if annotations else None
+    f1 = 2 * matched / (len(texts) + len(annotations)) if texts or annotations else None
+    return {"matched": matched, "predicted": len(texts), "reference": len(annotations),
+            "precision": round(precision, 4) if precision is not None else None,
+            "recall": round(recall, 4) if recall is not None else None,
+            "f1": round(f1, 4) if f1 is not None else None}
+
+
 def score_minutes(minutes: dict[str, list[dict[str, Any]]], spec: dict[str, Any]) -> dict[str, Any]:
     decisions = [row.get("text", "") for row in (minutes or {}).get("决定") or []]
     actions = [row.get("text", "") for row in (minutes or {}).get("待办") or []]
@@ -102,6 +133,8 @@ def score_minutes(minutes: dict[str, list[dict[str, Any]]], spec: dict[str, Any]
         "actions_matched": sum(a_hits.values()),
         "actions_total": len(a_hits),
         "decision_forbidden_hits": forbidden_hits,
+        "decision_reference_alignment": reference_alignment(decisions, spec.get("decisions", [])),
+        "action_reference_alignment": reference_alignment(actions, spec.get("actions", [])),
     }
     if "max_decisions" in spec:
         res["max_decisions"] = spec["max_decisions"]

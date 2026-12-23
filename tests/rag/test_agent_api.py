@@ -28,6 +28,44 @@ class AgentApiTests(unittest.TestCase):
         self.assertEqual(body['sources'][0]['start_time'], 0.0)
         self.assertEqual(body['claims'][0]['citation_chunk_id'], 'c1')
 
+    def test_audio_session_cookie_allows_only_authorized_native_ranges(self):
+        import tempfile
+        from pathlib import Path
+        from meeting_rag.processing import TaskStore
+        from meeting_rag.auth_api import AUDIO_SESSION_COOKIE
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            store = TaskStore(root / "jobs.sqlite3", root / "storage")
+            tid = store.submit_file("m1", "meeting.wav", b"RIFF" + bytes(128))
+            store.claim("test")
+            store.finish(tid, {"meeting_id": "m1", "segments": []}, "test")
+            path = f"/api/process/tasks/{tid}/audio"
+            auth = Mock()
+            auth.authenticate.side_effect = lambda token: (
+                ("operator", TASK_STREAM_PERMISSIONS, None) if token == "valid-jwt" else None
+            )
+            client = TestClient(create_agent_app(self.service, object(), processing_store=store, auth=auth))
+            self.assertEqual(client.post(path + "/session").status_code, 401)
+            started = client.post(path + "/session", headers={"Authorization": "Bearer valid-jwt"})
+            self.assertEqual(started.status_code, 204)
+            self.assertIn("HttpOnly", started.headers["set-cookie"])
+            self.assertIn(f"Path={path}", started.headers["set-cookie"])
+            self.assertEqual(client.get(path, headers={"Range": "bytes=0-7"}).status_code, 206)
+            self.assertEqual(client.get("/api/auth/me", headers={"Cookie": f"{AUDIO_SESSION_COOKIE}=valid-jwt"}).status_code, 401)
+            self.assertEqual(client.get(path, headers={"Authorization": "Bearer invalid"}).status_code, 401)
+            auth.authenticate.side_effect = None
+            auth.authenticate.return_value = None
+            self.assertEqual(client.get(path, headers={"Range": "bytes=0-7"}).status_code, 401)
+
+            token_client = TestClient(create_agent_app(self.service, object(), processing_store=store,
+                                                      access_tokens={"all": None, "limited": ["m1"]}))
+            denied = token_client.post(path + "/session", headers={"Authorization": "Bearer limited"})
+            self.assertEqual(denied.status_code, 403)
+            self.assertEqual(token_client.post(path + "/session", headers={"Authorization": "Bearer all"}).status_code, 204)
+            self.assertEqual(token_client.get(path, headers={"Range": "bytes=4-15"}).status_code, 206)
+            self.assertEqual(token_client.get("/api/agent/mode").status_code, 401)
+
     def test_abstain_and_error_are_distinct(self):
         FakeGraph.mode = 'abstain'
         self.assertEqual(self.client.post('/api/agent/ask', json={'question': '问题'}).json()['status'], 'abstained')

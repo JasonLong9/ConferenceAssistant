@@ -459,6 +459,314 @@ def _review_resolution_gaps(client, segments, sections):
         return [row for result in pool.map(review, windows) for row in result]
 
 
+def _review_agenda_closures(client, segments):
+    """Link explicit agenda introductions to distant closing instructions.
+
+    Report titles supply the subject only. An explicit outcome or assignment
+    must be quoted from the later discussion before it becomes actionable.
+    """
+    heading = re.compile(r"^(?:案[由有]|[（(]?[一二三四五六七八九十\d]+[）)]?案[：:])|"
+                         r"(?:報告|报告|討論|讨论|審議|审议)案\s*[一二三四五六七八九十\d]+.{0,8}案[由有]")
+    anchors = [i for i, row in enumerate(segments) if heading.search(row["text"].strip())]
+    closing = re.compile(r"各[項项].{0,5}(?:建議|建议)|(?:相關|相关).{0,5}(?:建議|建议)|"
+                         r"(?:本案|這案|这案|這一案|这一案).{0,12}(?:報告|报告)|"
+                         r"准予|予以|通過|通过|備查|备查|解除列管|"
+                         r"(?:現在|现在|今天).{0,10}(?:就|予)|"
+                         r"(?:分工小組|分工小组).{0,10}(?:討論|讨论|提案)")
+    work = []
+    for start, stop in zip(anchors, anchors[1:] + [len(segments)]):
+        if stop - start < 36:
+            continue
+        # Long presentations often end long before the recording stops.
+        # Keep their opening and a bounded set of later closure windows.
+        intro = set(range(start, min(start + 12, stop)))
+        tail = set(range(max(start + 12, stop - 16), stop))
+        candidates = [i for i in range(start + 12, stop) if closing.search(segments[i]["text"])]
+        for i in candidates[-8:]:
+            tail.update(range(max(start + 12, i - 5), min(stop, i + 7)))
+        work.append((intro, tail))
+
+    def review(pair):
+        intro, tail = pair
+        source = [(i + 1, segments[i]["text"]) for i in sorted(intro | tail)]
+        # A title must identify the actual subject, not the procedural phrase
+        # “本案报告”. Restrict the fallback to the explicit heading's first
+        # few spoken passages to avoid pulling a name from a different item.
+        generic = re.compile(r"^(?:本案|這案|这案|該案|该案|案[由有]|那|請|请|接下來|接下来|報告案|报告案|第.{0,6}[頁页])")
+        heading_rows = [(i + 1, segments[i]["text"].strip("，。；:： "))
+                        for i in sorted(intro)[:5]
+                        if len(segments[i]["text"]) >= 10 and not generic.search(segments[i]["text"].strip())]
+        heading_ref, heading_text = max(heading_rows, key=lambda row: len(row[1]), default=(None, ""))
+        heading_text = heading_text[:50]
+        primary = heading_text.split("暨", 1)[0]
+        if len(primary) >= 8:
+            heading_text = primary
+        prompt = (
+            "这是同一段长会议议程的开头及可能的结论窗口，编号不连续。"
+            "只提取本次议题最终确认的处置及明确交办，先辨认议题开头的对象，再核对后续原话。"
+            "结论如‘本案通过’、‘请将各项建议提交小组讨论’，必须把议题对象和结论分别引用，写成完整独立条目。"
+            "题目和报告内容本身不能证明通过；听不清的处置、过去的决定、普通好/谢谢、建议未被接纳均不能推断为决定。"
+            "每条必须引用开头的议题编号以及后续实际决定或交办编号。议题原话应复制开头中具体主题名称，"
+            "不要用‘本案’或‘报告’；结论原话必须是后续明确处置或交办的至少四个连续字符。"
+            '只输出 JSON：{"决定":[{"内容":"完整决定","依据":[1,20],"议题原话":"具体议题名称","原话":"明确结论原话"}],'
+            '"待办":[{"内容":"完整交办","依据":[1,21],"议题原话":"具体议题名称","原话":"明确交办原话"}]}。没有依据即留空。'
+        )
+        try:
+            value = client.complete_json(prompt, json.dumps({"议题开头": [(i, t) for i, t in source if i - 1 in intro],
+                                                            "明确主题候选": {"编号": heading_ref, "文本": heading_text},
+                                                            "结论窗口": [(i, t) for i, t in source if i - 1 in tail]}, ensure_ascii=False))
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Agenda closure review unavailable (%s)", type(exc).__name__)
+            return []
+        if not isinstance(value, dict):
+            return []
+        accepted = {}
+        for category in ("决定", "待办"):
+            accepted[category] = []
+            rows = value.get(category)
+            if not isinstance(rows, list):
+                continue
+            for note in rows:
+                if not isinstance(note, dict) or not isinstance(note.get("原话"), str) or not isinstance(note.get("议题原话"), str):
+                    continue
+                refs = note.get("依据")
+                if not isinstance(refs, list) or not all(type(i) is int and i - 1 in intro | tail for i in refs):
+                    continue
+                if not any(i - 1 in intro for i in refs) or not any(i - 1 in tail for i in refs):
+                    continue
+                topic = note["议题原话"].strip("：:，。 ")
+                if not 4 <= len(topic) <= 50 or not any(
+                    topic in segments[i - 1]["text"] for i in refs if i - 1 in intro
+                ):
+                    continue
+                if generic.search(topic):
+                    if not heading_text or heading_ref is None:
+                        continue
+                    topic = heading_text
+                    refs = sorted(set(refs) | {heading_ref})
+                    note = dict(note, 依据=refs)
+                primary = topic.split("暨", 1)[0]
+                if len(primary) >= 8:
+                    topic = primary
+                quote = re.sub(r"[^\w]", "", note["原话"])
+                tail_refs = sorted({i for i in refs if i - 1 in tail})
+                runs = []
+                for ref in tail_refs:
+                    if runs and runs[-1][-1] + 1 == ref:
+                        runs[-1].append(ref)
+                    else:
+                        runs.append([ref])
+                if len(quote) < 4 or not any(quote in re.sub(r"[^\w]", "", "".join(segments[i - 1]["text"] for i in run)) for run in runs):
+                    continue
+                if category == "决定":
+                    outcome = re.compile(r"同意|通過|通过|備查|备查|列管|批准|確認|确认|決定|决定|決議|决议|否決|否决")
+                    if not outcome.search(quote):
+                        continue
+                    negation = re.compile(r"未通過|未通过|不通過|不通过|不同意|否決|否决")
+                    if negation.search(quote) and not negation.search(str(note.get("内容", ""))):
+                        continue
+                content = note.get("内容")
+                if not isinstance(content, str) or not content.strip():
+                    continue
+                if topic not in content:
+                    # A far-away report name must survive the final
+                    # reconciliation even when the closure calls it “本案”.
+                    note = dict(note, 内容=topic + "：" + content)
+                accepted[category].append(note)
+        return _read_batch(accepted, {i for i, _ in source})[0]
+
+    if not work:
+        return []
+    with ThreadPoolExecutor(max_workers=min(3, len(work))) as pool:
+        return [note for result in pool.map(review, work) for note in result]
+
+
+def _consolidate_adjacent_decisions(client, segments, decisions):
+    """Reconcile complementary constraints on the same decision across neighboring batches."""
+    ordered = sorted(decisions, key=lambda row: min(row["segments"]))
+    runs = []
+    for row in ordered:
+        if (runs and min(row["segments"]) <= max(max(item["segments"]) for item in runs[-1]) + 3
+                and max(row["segments"]) - min(runs[-1][0]["segments"]) <= 100 and len(runs[-1]) < 8):
+            runs[-1].append(row)
+        else:
+            runs.append([row])
+
+    def reconcile(group):
+        if len(group) < 2:
+            return group
+        left = max(0, min(min(row["segments"]) for row in group) - 2)
+        right = min(len(segments), max(max(row["segments"]) for row in group) + 3)
+        source = [(i + 1, segments[i]["text"]) for i in range(left, right)]
+        prompt = (
+            "以下是相邻议题中的已提取决定，查找被拆散的同一处置或相互补充的规则。"
+            "只有同一对象、同一处置/规则的互补约束才能合并，不同事项、责任方或不同最终状态必须分开。"
+            "例如同一活动的开展频率、规模限制和渠道策略都须保留；用清楚的约束维度概括（如频率、范围、数量上限、依赖程度），"
+            "合并时系统会完整保留各条原决定，因此只需给出不超过36字的共同主题。不得添入原文没有的内容。"
+            "仅输出可合并的组，给出支持共同议题及约束的连续原文短句。"
+            'JSON：{"合并":[{"候选":[1,2],"主题":"共同主题及约束维度","原话":"连续原文短句"}]}。无可合并项返回空数组。'
+        )
+        try:
+            result = client.complete_json(prompt, json.dumps({"原文": source, "候选": [
+                {"编号": i, "内容": row["text"], "依据": [ref + 1 for ref in row["segments"]]}
+                for i, row in enumerate(group, 1)]}, ensure_ascii=False))
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Adjacent decision review unavailable (%s)", type(exc).__name__)
+            return group
+        used, merged = set(), []
+        for item in result.get("合并", []) if isinstance(result, dict) and isinstance(result.get("合并"), list) else []:
+            if not isinstance(item, dict):
+                continue
+            ids, title, quote = item.get("候选"), item.get("主题"), item.get("原话")
+            if not isinstance(ids, list) or not all(type(i) is int and 1 <= i <= len(group) and i not in used for i in ids) or len(set(ids)) < 2 or len(set(ids)) != len(ids):
+                continue
+            if not isinstance(title, str) or not title.strip() or len(title) > 36 or not isinstance(quote, str):
+                continue
+            refs = sorted({ref for i in ids for ref in group[i - 1]["segments"]})
+            cited = re.sub(r"[^\w]", "", "".join(segments[ref]["text"] for ref in refs))
+            quote = re.sub(r"[^\w]", "", quote)
+            if len(quote) < 4 or quote not in cited:
+                continue
+            # Retain each candidate's facts verbatim. This prevents the merge
+            # from dropping a decision's numerical limits or negative clauses.
+            original = "；".join(group[i - 1]["text"].rstrip("。；") for i in sorted(ids))
+            markers = re.compile(r"不同意|未通过|不通过|同意|通过|取消|解除列管|继续列管|批准|备查|\d+")
+            if any(marker not in original for marker in markers.findall(title)):
+                continue
+            content = title.strip("：:。 ") + "：" + original
+            if len(content) > 600:
+                continue
+            merged.append({"text": content, "segments": refs})
+            used.update(ids)
+        return merged + [row for i, row in enumerate(group, 1) if i not in used]
+
+    if not runs:
+        return []
+    with ThreadPoolExecutor(max_workers=min(3, len(runs))) as pool:
+        return [row for result in pool.map(reconcile, runs) for row in result]
+
+
+def _review_combined_constraints(client, segments, decisions, actions=()):
+    """Recheck nearby complementary constraints and action details together.
+
+    Two separate extractions can each be correct while omitting a policy
+    as a whole. Only accept a current rule backed by both literal passages.
+    """
+    limit = re.compile(r"少量|適量|适量|不能太多|不能過多|不得超过|不得超過|上限|頻率|频率|控制.{0,8}(?:次数|次數|数量|數量)")
+    method = re.compile(r"不能完全|不要完全|完全.{0,10}(?:依賴|依赖|靠)|僅僅憑|仅仅凭|不能只|不应只|不可只|不能單一|不能单一")
+    domain = re.compile(r"安全|質量|质量|合規|合规|風險|风险|品質|品质")
+    responsibility = re.compile(r"責任人制|责任人制|責任到人|责任到人|追究到人|問責於人|问责于人|追責到人|追责到人")
+    plan = re.compile(r"方案|計劃|计划|項目|项目|任務|任务")
+    cooperation = re.compile(r"合作|協作|协作|配合|聯合|联合")
+    service = re.compile(r"積極|积极|主動|主动|及時|及时")
+    response = re.compile(r"回答|解答|回應|回应|處理.{0,5}(?:疑問|疑问|反饋|反馈)")
+    windows = []
+    pairs = [(limit, method, "同一事项的次数、频率、规模与方式约束", "决定"),
+             (domain, responsibility, "明确适用的安全、质量或风险管理领域及责任追究原则", "决定"),
+             (plan, cooperation, "明确安排的方案、项目或任务及跨单位协作", "待办"),
+             (service, response, "明确的服务、答复或反馈处理任务及响应要求", "待办")]
+    for first_pattern, second_pattern, focus, category in pairs:
+        review_start = max(0, len(segments) - 60) if category == "待办" else 0
+        starts = [i for i in range(review_start, len(segments)) if first_pattern.search(segments[i]["text"])]
+        ends = [i for i in range(review_start, len(segments)) if second_pattern.search(segments[i]["text"])]
+        pair_windows = []
+        for first in starts:
+            for second in ends:
+                if abs(first - second) <= 8:
+                    left, right = max(0, min(first, second) - 6), min(len(segments), max(first, second) + 8)
+                    if pair_windows and left <= pair_windows[-1][1] and right - pair_windows[-1][0] <= 40:
+                        pair_windows[-1][1] = max(pair_windows[-1][1], right)
+                    else:
+                        pair_windows.append([left, right])
+        # Keep verification of actions to the strongest adjacent matches.
+        # Broad single-word cues frequently recur in long presentations.
+        windows.extend((left, right, first_pattern, second_pattern, focus, category)
+                       for left, right in pair_windows)
+
+    def check(window):
+        left, right, first_pattern, second_pattern, focus, category = window
+        source = [(i + 1, segments[i]["text"]) for i in range(left, right)]
+        prior = [d["text"] for d in (decisions if category == "决定" else actions)
+                 if any(left <= ref < right for ref in d["segments"])]
+        prompt = (
+            "核查同一议题相邻发言中是否有本次会议明确形成的组合执行原则或具体交办。此次核查"
+            + focus + "。只有已确认的工作原则或明确交办才记录，"
+            "部门培训、既有制度、没有确认的建议和假设均返回空数组。"
+            "如果确认为同一原则或行动，完整写明适用对象与任务两部分，保留原因、责任人和条件（若明确）。"
+            "必须分别逐字引用两处直接支持两个部分的原话。"
+            '只输出 JSON：{"' + category + '":[{"内容":"完整事项","依据":[2,5],"限制原话":"连续原话","方式原话":"连续原话"}]}。'
+        )
+        try:
+            result = client.complete_json(prompt, json.dumps({"原文": source, "已有决定": prior}, ensure_ascii=False))
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Combined constraint review unavailable (%s)", type(exc).__name__)
+            return []
+        rows = result.get(category, []) if isinstance(result, dict) else []
+        accepted = []
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict):
+                continue
+            refs = row.get("依据")
+            q1, q2 = row.get("限制原话"), row.get("方式原话")
+            if not isinstance(refs, list) or not all(type(i) is int and left < i <= right for i in refs):
+                continue
+            if not isinstance(q1, str) or not isinstance(q2, str) or min(len(q1), len(q2)) < 4 or not first_pattern.search(q1) or not second_pattern.search(q2):
+                continue
+            cited = [segments[i - 1]["text"] for i in refs]
+            if any(q1 in text for text in cited) and any(q2 in text for text in cited):
+                accepted.append(row)
+        return _read_batch({category: accepted}, {i for i, _ in source})[0]
+
+    if not windows:
+        return []
+    with ThreadPoolExecutor(max_workers=min(3, len(windows))) as pool:
+        return [note for group in pool.map(check, windows) for note in group]
+
+
+def _review_closing_commitments(client, segments, sections):
+    """Read the chair's closing summary as a unit, including measurable goals."""
+    if len(segments) < 22:
+        return []
+    closure = re.compile(r"会议到此|會議到此|会议结束|會議結束|散会|散會|今天.{0,8}谢谢大家|今天.{0,8}謝謝大家|"
+                         r"今天.{0,8}就到|今天.{0,8}就這樣|今天.{0,8}就这样")
+    if not any(closure.search(row["text"]) for row in segments[-22:]):
+        return []
+    start = max(0, len(segments) - 52)
+    source = [(i + 1, row["text"]) for i, row in enumerate(segments[start:], start)]
+    previous = {name: [row["text"] for row in sections[name] if any(ref >= start for ref in row["segments"])]
+                for name in ("决定", "待办")}
+    prompt = (
+        "这是会议结束前主持人汇总和交办的连续原文。逐句核对现有纪要是否漏掉明确的执行原则、"
+        "量化目标（例如目标要比上期提升、至少维持基准）、工作要求及跨部门合作的安排。"
+            "明确定下的目标、规则归决定；需在会后制定的方案、协作或落实动作归待办。"
+            "已记为决定的明确执行指令仍应补入待办，同一段话中的多个动作要分别保留。"
+        "同一个行动写全对象、主体、协作关系和提交要求；发言仅提出假设或可考虑的建议、旧进展、"
+        "无具体方向的鼓励不能写成正式决定和待办。没有负责人或日期时不要补造。"
+        "每条新增内容必须引用实际指令或目标的连续原话，不能只引用主题词。"
+        '只返回 JSON：{"决定":[{"内容":"完整目标或规则","依据":[10,11],"原话":"直接原话"}],'
+        '"待办":[{"内容":"完整任务","依据":[12],"原话":"直接原话"}]}。无遗漏留空。'
+    )
+    try:
+        value = client.complete_json(prompt, json.dumps({"原文": source, "现有纪要": previous}, ensure_ascii=False))
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Closing commitment review unavailable (%s)", type(exc).__name__)
+        return []
+    accepted = {}
+    for category in ("决定", "待办"):
+        accepted[category] = []
+        rows = value.get(category) if isinstance(value, dict) else None
+        for row in rows if isinstance(rows, list) else []:
+            if not isinstance(row, dict) or not isinstance(row.get("原话"), str):
+                continue
+            refs = row.get("依据")
+            if not isinstance(refs, list) or not all(type(i) is int and start < i <= len(segments) for i in refs):
+                continue
+            quote = re.sub(r"[^\w]", "", row["原话"])
+            if len(quote) >= 4 and any(quote in re.sub(r"[^\w]", "", segments[i - 1]["text"]) for i in refs):
+                accepted[category].append(row)
+    return _read_batch(accepted, {i for i, _ in source})[0]
+
+
 def _complete_action_details(client, segments, actions):
     """Check skipped passages within an assignment without rewriting its existing facts."""
     requests = []
@@ -650,13 +958,22 @@ def _dedupe_actions(items):
             if not refs.intersection(other_refs):
                 continue
             jaccard = len(refs & other_refs) / max(1, len(refs | other_refs))
-            if owners and owners == other_owners and jaccard >= 0.5:
+            if owners and owners == other_owners:
                 other_body = action_body(existing["text"], other_owners)
-                if SequenceMatcher(None, body, other_body, autojunk=False).ratio() >= 0.65:
+                # A direct containment with a shared source is strong evidence
+                # even if one extraction cites a much broader passage. Keep
+                # the fuller wording and union its source references.
+                if min(len(body), len(other_body)) >= 8 and (body in other_body or other_body in body):
+                    if other_body in body and len(body) > len(other_body):
+                        existing["text"] = row["text"]
+                    existing["segments"] = sorted(refs | other_refs)
+                    duplicate = True
+                    break
+                if jaccard >= 0.5 and SequenceMatcher(None, body, other_body, autojunk=False).ratio() >= 0.65:
                     duplicate = True
                     break
         if not duplicate:
-            kept.append(row)
+            kept.append(dict(row))
 
     # Drop a combined-owner summary (e.g. "市场部、设计部分别...") when every listed owner
     # already has its own individual action on the same segments with matching task wording.
@@ -705,6 +1022,25 @@ def _dedupe_actions(items):
                 continue
         cleaned.append(row)
     return cleaned
+
+
+def _final_resolution_categories(sections):
+    """Reclassify explicitly tentative decisions and late report assignments."""
+    tentative = re.compile(r"(?:可|可以|建议|暫|暂|尚待|拟|擬)(?:先|再|进一步)?考虑|"
+                           r"(?:考虑|考慮)(?:使用|采用|採用|引入|推出|采取|採取|接受|邀请|邀請|尝试|嘗試|納入|纳入)|"
+                           r"尚未确定|待确认|未形成共识|有機會|有机会|尚有可能")
+    formal = re.compile(r"正式决定|正式決定|正式通过|正式通過|明确批准|明確批准|备查|備查|解除列管|继续列管|"
+                        r"^(?:决定|決定)|(?:会议|會議|本次|主席|主持人).{0,8}(?:决定|決定|确认|確認|同意)")
+    followup_report = re.compile(r"(?:下次|下回|會後|会后).{0,25}(?:報告|报告|匯報|汇报|提交|提報|提报)")
+    for row in list(sections["决定"]):
+        text = row["text"]
+        if formal.search(text):
+            continue
+        target = "要点" if tentative.search(text) else ("待办" if followup_report.search(text) else None)
+        if target:
+            if not any(other["text"] == text for other in sections[target]):
+                sections[target].append(row)
+            sections["决定"].remove(row)
 
 
 def generate(client, segments, *, coverage=None, previous=None):
@@ -759,8 +1095,12 @@ def generate(client, segments, *, coverage=None, previous=None):
         for name, row in verified:
             keep(name, row)
         if len(segments) >= 12:
+            for name, row in _review_agenda_closures(client, segments):
+                keep(name, row)
             for row in _review_action_gaps(client, segments, sections["待办"]):
                 keep("待办", row)
+            for name, row in _review_closing_commitments(client, segments, sections):
+                keep(name, row)
     # The independent review may express the same outcome in both a complete
     # decision and a shorter standalone note. Remove only literal containment
     # with shared evidence, so opposite outcomes or distinct details survive.
@@ -783,6 +1123,14 @@ def generate(client, segments, *, coverage=None, previous=None):
             for other in decisions
         )
     ]
+    if review_required and len(segments) >= 12:
+        sections["决定"] = _consolidate_adjacent_decisions(client, segments, sections["决定"])
+        for name, row in _review_combined_constraints(client, segments, sections["决定"], sections["待办"]):
+            if not any(row["text"] == old["text"] for old in sections[name]):
+                sections[name].append(row)
+    # Catch tentative entries and concrete report/submission assignments
+    # introduced by the late reviews.
+    _final_resolution_categories(sections)
     sections["待办"] = _dedupe_actions(sections["待办"])
     if review_required:
         sections["待办"] = _complete_action_details(client, segments, sections["待办"])

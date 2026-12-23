@@ -164,6 +164,12 @@ class DecisionGraphTests(unittest.TestCase):
         self.assertIn("预算100万", answer["answer"])
         self.assertNotIn("搬迁", answer["answer"])
         self.assertIsNone(answer["citation_checks"][0]["semantic_support"])
+        for question in ("请列出本次选定会议中当前仍然有效的所有决定有哪些？",
+                         "当前有效的全部决定有哪些？", "目前有效的各项决定有哪些？"):
+            with self.subTest(question=question):
+                answer = self.dg.answer_structured_query(question, meeting_ids=("m1",))
+                self.assertIn("预算100万", answer["answer"])
+                self.assertIn("搬迁三楼", answer["answer"])
 
     def test_original_text_locations_and_manual_edits(self):
         from meeting_rag.processing import TaskStore

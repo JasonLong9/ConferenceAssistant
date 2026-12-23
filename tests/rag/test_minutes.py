@@ -11,6 +11,84 @@ from meeting_rag.processing import TaskStore, MaterialProcessor, run_worker
 
 
 class BatchMinutesTests(unittest.TestCase):
+    def test_dedupe_actions_preserves_contained_details_and_sources(self):
+        from meeting_rag.minutes import _dedupe_actions
+        smaller = {"text": "市场部提交季度推广工作方案", "segments": [8, 9]}
+        larger = {"text": "市场部提交季度推广工作方案并附上预算明细", "segments": [9, 10, 11, 12, 13]}
+        other = {"text": "设计部提交季度推广工作方案", "segments": [9]}
+        actual = _dedupe_actions([smaller, larger, other])
+        self.assertEqual(len(actual), 2)
+        self.assertIn({"text": larger["text"], "segments": [8, 9, 10, 11, 12, 13]}, actual)
+        self.assertIn(other, actual)
+        self.assertEqual(smaller["segments"], [8, 9])
+    def test_final_categories_reject_unconfirmed_options_and_keep_confirmed_delegation(self):
+        from meeting_rag.minutes import _final_resolution_categories
+        options = {"text": "新产品考虑采用另一种材料，具体方案尚待讨论", "segments": [1]}
+        report = {"text": "下次会议由业务部提交验收报告", "segments": [2]}
+        confirmed = {"text": "本次会议决定下次会议提交正式验收报告", "segments": [3]}
+        sections = {"决定": [options, report, confirmed], "待办": [], "要点": []}
+        _final_resolution_categories(sections)
+        self.assertEqual(sections["决定"], [confirmed])
+        self.assertEqual(sections["待办"], [report])
+        self.assertEqual(sections["要点"], [options])
+
+    def test_agenda_closure_requires_both_title_and_explicit_outcome(self):
+        from meeting_rag.minutes import _review_agenda_closures
+        rows = [{"text": "案由：公共设施年度报告"}] + [{"text": "委员讨论"} for _ in range(52)]
+        rows[45]["text"] = "请将各项建议提交分工小组讨论"
+        rows[48]["text"] = "好谢谢大家"
+        client = Mock()
+        client.complete_json.return_value = {"决定": [
+            {"内容": "公共设施年度报告通过", "依据": [1, 49], "议题原话": "公共设施年度报告", "原话": "好谢谢大家"}
+        ], "待办": [
+            {"内容": "将公共设施年度报告相关建议提交分工小组讨论", "依据": [1, 46], "议题原话": "公共设施年度报告", "原话": "提交分工小组讨论"},
+            {"内容": "缺少议题依据", "依据": [46], "议题原话": "公共设施年度报告", "原话": "提交分工小组讨论"},
+        ]}
+        actual = _review_agenda_closures(client, rows)
+        self.assertEqual(actual, [("待办", {"text": "将公共设施年度报告相关建议提交分工小组讨论", "segments": [0, 45]})])
+
+    def test_adjacent_decisions_merge_preserves_original_constraints(self):
+        from meeting_rag.minutes import _consolidate_adjacent_decisions
+        rows = [{"text": "上线前内部试用不得超过三次"}, {"text": "推广不能只依赖内部试用"}, {"text": "财务预算通过"}]
+        decisions = [{"text": row["text"], "segments": [i]} for i, row in enumerate(rows)]
+        client = Mock()
+        client.complete_json.return_value = {"合并": [
+            {"候选": [1, 2], "主题": "控制试用频率及推广渠道", "原话": "内部试用不得超过三次"},
+            {"候选": [3, 99], "主题": "无效合并", "原话": "财务预算通过"},
+        ]}
+        actual = _consolidate_adjacent_decisions(client, rows, decisions)
+        self.assertEqual(len(actual), 2)
+        self.assertIn(rows[0]["text"], actual[0]["text"])
+        self.assertIn(rows[1]["text"], actual[0]["text"])
+        self.assertEqual(actual[0]["segments"], [0, 1])
+        self.assertEqual(actual[1], decisions[2])
+
+    def test_combined_constraints_require_two_source_quotes(self):
+        from meeting_rag.minutes import _review_combined_constraints
+        rows = [{"text": "内部推广次数需要适量，不能太多"},
+                {"text": "不能完全依赖内部推广，要结合其他渠道"}]
+        client = Mock()
+        client.complete_json.return_value = {"决定": [
+            {"内容": "控制内部推广频率，不能完全依赖内部推广", "依据": [1, 2],
+             "限制原话": "需要适量，不能太多", "方式原话": "不能完全依赖内部推广"},
+            {"内容": "每周限两次", "依据": [1, 2],
+             "限制原话": "每周限两次", "方式原话": "不能完全依赖内部推广"},
+        ]}
+        self.assertEqual(_review_combined_constraints(client, rows, []),
+                         [("决定", {"text": "控制内部推广频率，不能完全依赖内部推广", "segments": [0, 1]})])
+
+    def test_closing_commitment_recheck_preserves_specific_objective(self):
+        from meeting_rag.minutes import _review_closing_commitments
+        rows = [{"text": "讨论背景"} for _ in range(28)]
+        rows[20]["text"] = "本季度的服务质量至少维持上季度水平"
+        rows[25]["text"] = "今天会议到此"
+        client = Mock()
+        client.complete_json.return_value = {"决定": [
+            {"内容": "本季度服务质量至少维持上季度水平", "依据": [21], "原话": "至少维持上季度水平"}
+        ], "待办": [{"内容": "周五交付", "依据": [21], "原话": "周五交付"}]}
+        self.assertEqual(_review_closing_commitments(client, rows, {"决定": [], "待办": []}),
+                         [("决定", {"text": "本季度服务质量至少维持上季度水平", "segments": [20]})])
+
     def test_resolution_gap_requires_verbatim_support(self):
         from meeting_rag.minutes import _review_resolution_gaps
         client = Mock()

@@ -13,6 +13,19 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 TASK_STREAM_PERMISSIONS = {"tasks:read", "meetings:all"}
+AUDIO_SESSION_COOKIE = "ca_audio_session"
+
+
+def read_bearer(request):
+    """Accept an HttpOnly audio cookie exclusively on the read-only media route."""
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and token:
+        return token
+    if request.headers.get("Authorization"):
+        return None
+    if request.method == "GET" and re.fullmatch(r"/api/process/tasks/[^/]+/audio", request.url.path):
+        return request.cookies.get(AUDIO_SESSION_COOKIE)
+    return None
 
 
 class LoginLimiter:
@@ -107,6 +120,7 @@ ROUTES = (
      {"materials:write", "meetings:all"}),
     ("GET", r"/api/process/tasks(?:/[^/]+(?:/(?:result|events|audio))?)?",
      TASK_STREAM_PERMISSIONS),
+    ("POST", r"/api/process/tasks/[^/]+/audio/session", TASK_STREAM_PERMISSIONS),
     ("PUT", r"/api/auth/(?:roles|users)/[^/]+", {"auth:manage"}),
     ("GET", r"/api/auth/(?:roles|users)", {"auth:manage"}),
     ("DELETE", r"/api/auth/users/[^/]+", {"auth:manage"}),
@@ -129,8 +143,8 @@ def install_auth(app, auth):
                 or (method == "POST" and path == "/api/auth/login")
                 or (method == "GET" and path == "/metrics" and login_peer(request) in {"127.0.0.1", "::1"})):
             return await call_next(request)
-        scheme, _, token = request.headers.get("Authorization", "").partition(" ")
-        identity = await run_in_threadpool(auth.authenticate, token) if scheme.lower() == "bearer" and token else None
+        token = read_bearer(request)
+        identity = await run_in_threadpool(auth.authenticate, token) if token else None
         if identity is None:
             return JSONResponse({"detail": "invalid or expired credentials"}, status_code=401,
                                 headers={"WWW-Authenticate": "Bearer"})

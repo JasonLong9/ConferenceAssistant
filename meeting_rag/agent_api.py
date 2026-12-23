@@ -122,14 +122,15 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
     elif access_tokens is not None:
         from hmac import compare_digest
         from starlette.responses import JSONResponse
+        from .auth_api import read_bearer
 
         @app.middleware("http")
         async def authorize(request: Request, call_next):
             if request.method in {"GET", "HEAD"} and (request.url.path == "/api/agent"
                                                or request.url.path.startswith("/app/")):
                 return await call_next(request)
-            scheme, _, supplied = request.headers.get("Authorization", "").partition(" ")
-            if scheme.lower() != "bearer" or not supplied:
+            supplied = read_bearer(request)
+            if not supplied:
                 return JSONResponse({"detail": "credentials required"}, status_code=401,
                                     headers={"WWW-Authenticate": "Bearer"})
             for token, scope in access_tokens.items():
@@ -831,6 +832,24 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 or path.suffix.lower() not in AUDIO or not path.is_file()):
             return None
         return path
+
+    @app.post("/api/process/tasks/{task_id}/audio/session", status_code=204)
+    def open_audio_session(task_id: str, request: Request):
+        """Permit native browser Range requests without exposing a token in a URL."""
+        from .auth_api import AUDIO_SESSION_COOKIE, read_bearer
+        store = store_or_503()
+        task = store.get_task(task_id)
+        if not task or task["status"] != "succeeded" or not audio_file(store, task):
+            raise HTTPException(status_code=404, detail="audio unavailable")
+        response = Response(status_code=204, headers={"Cache-Control": "no-store"})
+        if auth is not None or access_tokens is not None:
+            token = read_bearer(request)
+            if not token:
+                raise HTTPException(status_code=401, detail="credentials required")
+            response.set_cookie(AUDIO_SESSION_COOKIE, token, max_age=7200,
+                                path=f"/api/process/tasks/{quote(task_id, safe='')}/audio",
+                                httponly=True, secure=request.url.scheme == "https", samesite="strict")
+        return response
 
     @app.get("/api/process/tasks/{task_id}/audio")
     def process_audio(task_id: str):
