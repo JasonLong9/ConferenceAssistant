@@ -194,6 +194,7 @@ class RealAdapterTests(unittest.TestCase):
 
     def test_siliconflow_short_references_round_trip(self):
         client = FakeClient([{"answer": "答", "claims": [{"text": "答", "citations": ["S1"]}]},
+                             {"answer": "答", "claims": [{"text": "答", "citations": ["S9"]}]},
                              {"answer": "答", "claims": [{"text": "答", "citations": ["S9"]}]}])
         client.mode = "siliconflow"
         _, generate, _ = make_real_adapters(client)
@@ -203,6 +204,16 @@ class RealAdapterTests(unittest.TestCase):
         self.assertEqual(docs[0]["chunk_id"], "c1")
         with self.assertRaises(ValueError):
             generate("问", docs)
+
+    def test_generator_retries_once_on_malformed_output(self):
+        client = FakeClient([
+            {"answer": "bad", "claims": []},
+            {"answer": "答", "claims": [{"text": "答", "citations": ["S1"]}]},
+        ])
+        client.mode = "siliconflow"
+        _, generate, _ = make_real_adapters(client)
+        self.assertEqual(generate("问", self.docs())["answer"], "答 [c1]")
+        self.assertEqual(len(client.calls), 2)
 
     def docs(self):
         return [{"chunk_id": "c1", "meeting_id": "m1", "source_type": "transcript",
@@ -275,6 +286,7 @@ class RealAdapterTests(unittest.TestCase):
 
     def test_empty_citations_and_string_booleans_rejected(self):
         client = FakeClient([{"answer": "答案", "claims": [{"text": "答案", "citations": []}]},
+                             {"answer": "答案", "claims": [{"text": "答案", "citations": []}]},
                              {"sufficient": True, "retryable": "false"}])
         evidence, generate, _ = make_real_adapters(client)
         with self.assertRaises(ValueError):

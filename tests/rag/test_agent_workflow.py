@@ -27,6 +27,67 @@ class AgentWorkflowTests(unittest.TestCase):
         self.assertIn("完善法规 [c2]", result["answer"])
         self.assertNotIn("暂缺", result["answer"])
 
+    def test_dropped_claim_on_full_evidence_retries_once_then_falls_back(self):
+        calls = []
+        def generate(question, docs):
+            calls.append(len(docs))
+            if len(calls) == 1:
+                return {"answer": "a", "claims": [
+                    {"text": "完善法规", "citations": ["c2"]},
+                    {"text": "无据补充", "citations": ["c1"]},
+                ]}
+            return {"answer": "b", "claims": [
+                {"text": "完善法规", "citations": ["c2"]},
+                {"text": "仍无据", "citations": ["c1"]},
+            ]}
+        def semantic(question, claim, doc):
+            return claim["text"] in doc["content"]
+        result = QAWorkflow(self.retriever, generate, self.checker, semantic_checker=semantic,
+                            initial_top_k=2, max_retries=1).run("两件事？")
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["citations"], ["c2"])
+        self.assertIn("其余内容暂缺少", result["answer"])
+        self.assertEqual(len(calls), 2)
+
+    def test_dropped_claim_retry_recovers_full_answer_when_second_pass_succeeds(self):
+        calls = []
+        def generate(question, docs):
+            calls.append(len(docs))
+            if len(calls) == 1:
+                return {"answer": "a", "claims": [
+                    {"text": "完善法规", "citations": ["c2"]},
+                    {"text": "无据补充", "citations": ["c1"]},
+                ]}
+            return {"answer": "完善法规 [c2]\n这是转录原文 [c3]", "claims": [
+                {"text": "完善法规", "citations": ["c2"]},
+                {"text": "这是转录原文", "citations": ["c3"]},
+            ]}
+        def semantic(question, claim, doc):
+            return claim["text"] in doc["content"]
+        result = QAWorkflow(self.retriever, generate, self.checker, semantic_checker=semantic,
+                            initial_top_k=3, max_retries=1).run("两件事？")
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["citations"], ["c2", "c3"])
+        self.assertNotIn("其余内容暂缺少", result["answer"])
+        self.assertEqual(len(calls), 2)
+
+    def test_non_retryable_evidence_still_retries_once_on_citation_failure(self):
+        calls = []
+        def checker(question, docs):
+            return {"sufficient": True, "reason": "all evidence present", "retryable": False}
+        def generate(question, docs):
+            calls.append(len(docs))
+            if len(calls) == 1:
+                return {"answer": "错引 [c1]", "claims": [{"text": "完善法规", "citations": ["c1"]}]}
+            return {"answer": "完善法规 [c2]", "claims": [{"text": "完善法规", "citations": ["c2"]}]}
+        def semantic(question, claim, doc):
+            return claim["text"] in doc["content"]
+        result = QAWorkflow(self.retriever, generate, checker, semantic_checker=semantic,
+                            initial_top_k=2, max_retries=2).run("法规事项？")
+        self.assertEqual(result["status"], "answered")
+        self.assertEqual(result["citations"], ["c2"])
+        self.assertEqual(len(calls), 2)
+
     def retriever(self, question, meeting_id, top_k):
         docs = [d for d in DOCS if meeting_id is None or d["meeting_id"] == meeting_id]
         return docs[:top_k]

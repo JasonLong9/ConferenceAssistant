@@ -744,14 +744,42 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                 sources.setdefault(doc["chunk_id"], doc)
 
     def expand_boundary_chunks(docs, meeting_id, *, max_extra=6):
-        """Attach adjacent continuations for retrieved transcript chunks within a tight cap."""
+        """Attach adjacent continuations, prioritizing chunks broken mid-phrase or mid-number."""
         sources = {doc["chunk_id"]: doc for doc in docs}
         cap = len(sources) + max_extra
+        incomplete_tail = re.compile(r"(?:[0-9]|或|或者|和|与|及|满|送|买|从|由|将|把|到|在|是|为|有|说|这|那|个)$")
+        incomplete_head = re.compile(r"^(?:[0-9]|送|买|部|局|处|组|员|会|元|万|年|月|日|天|毛|块|折|桶|层|的|了|和|与|及)")
+        candidates = []
         try:
             for source in list(docs):
+                content = (source.get("content") or "").strip()
+                version = source.get("source_version")
+                index = source.get("chunk_index")
+                if source.get("source_type") != "transcript" or not isinstance(index, int) or version is None or not content:
+                    continue
+                if content[-1] not in "。！？；":
+                    priority = 0 if incomplete_tail.search(content) else 1
+                    candidates.append((priority, 0, version, index + 1))
+                if content[0] not in "。！？；" and index > 0:
+                    priority = 0 if incomplete_head.search(content) else 2
+                    candidates.append((priority, 1, version, index - 1))
+            seen_req = set()
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            for _, _, version, neighbor in candidates:
                 if len(sources) >= cap:
                     break
-                _add_neighbors(source, sources, meeting_id, max_total=cap)
+                key = (version, neighbor)
+                if key in seen_req:
+                    continue
+                seen_req.add(key)
+                extra = service.db.execute("""SELECT c.* FROM chunks c JOIN meetings m
+                    ON m.meeting_id=c.meeting_id AND m.ready_version=c.snapshot
+                    WHERE c.meeting_id=? AND c.source_type='transcript'
+                      AND c.source_version=? AND c.chunk_index=? LIMIT 1""",
+                    (meeting_id, version, neighbor)).fetchall()
+                for row in extra:
+                    doc = dict(row)
+                    sources.setdefault(doc["chunk_id"], doc)
         except Exception as exc:
             logger.warning("Boundary chunk expansion unavailable (%s)", type(exc).__name__)
         return list(sources.values())

@@ -34,6 +34,16 @@ class BM25Tests(unittest.TestCase):
     def test_fingerprint_is_stable(self):
         self.assertEqual(BM25Index(self.chunks).index_fingerprint, BM25Index(self.chunks).index_fingerprint)
 
+    def test_simplified_query_matches_traditional_chunk(self):
+        chunks = [
+            {"chunk_id": "t1", "meeting_id": "m1", "content": "修法應該由內政部提出並送行政院會。"},
+            {"chunk_id": "t2", "meeting_id": "m1", "content": "今日天氣晴朗。"},
+        ]
+        index = BM25Index(chunks)
+        results = index.search("内政部修法", meeting_id="m1", top_k=2)
+        self.assertEqual(results[0]["chunk_id"], "t1")
+        self.assertGreater(results[0]["bm25_score"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,8 @@ class AgentState(TypedDict, total=False):
     retryable: bool
     _partial_docs: List[Dict[str, Any]]
     _partial_reason: str
+    _verified_partial_state: Dict[str, Any]
+    _citation_retry_done: bool
     semantic_support: Dict[str, Optional[bool]]
     answer: str
     citations: List[str]
@@ -309,11 +311,35 @@ class QAWorkflow:
             if state.get("evidence_partial"):
                 state["answer"] += "\n其余内容暂缺少可核对的原文依据。"
         elif supported_claims:
+            partial_answer = "\n".join(text + " " + " ".join(f"[{cid}]" for cid in ids)
+                                       for text, ids in supported_claims)
+            partial_answer += "\n其余内容暂缺少可核对的原文依据。"
+            partial_citations = _citation_ids(partial_answer)
+            # Save the strongest independently verified partial answer so we never regress.
+            prev_best = state.get("_verified_partial_state")
+            if prev_best is None or len(supported_claims) >= prev_best["claim_count"]:
+                state["_verified_partial_state"] = {
+                    "claim_count": len(supported_claims),
+                    "answer": partial_answer,
+                    "citations": partial_citations,
+                    "citation_checks": list(supported_checks),
+                    "retrieval_results": list(docs),
+                    "evidence_reason": state.get("evidence_reason"),
+                }
+            # When evidence_checker confirmed full coverage (not partial) and a claim was
+            # dropped even after citation_repair, allow one retry to recover the dropped subquestion
+            # before settling on a partial answer.
+            if (not state.get("evidence_partial")
+                    and state.get("retry_count", 0) < self.max_retries
+                    and state.get("_partial_retry_done") is not True):
+                state["_partial_retry_done"] = True
+                state["retryable"] = True
+                state["failure_reason"] = "partial_claim_dropped_retry"
+                _trace(state, "citation_check", passed=False, partial=True, supported_claims=len(supported_claims))
+                return False
             # A rejected claim must not suppress unrelated claims that were independently verified.
-            state["answer"] = "\n".join(text + " " + " ".join(f"[{cid}]" for cid in ids)
-                                         for text, ids in supported_claims)
-            state["answer"] += "\n其余内容暂缺少可核对的原文依据。"
-            state["citations"] = _citation_ids(state["answer"])
+            state["answer"] = partial_answer
+            state["citations"] = partial_citations
             state["citation_checks"] = supported_checks
             state["failure_reason"] = None
             _trace(state, "citation_check", passed=True, partial=True, supported_claims=len(supported_claims))
@@ -322,6 +348,12 @@ class QAWorkflow:
             pass
         else:
             state["failure_reason"] = "invalid_or_missing_citation_support" if all_valid else "invalid_citation_id"
+            # evidence_checker's retryable=False only means retrieval already had enough evidence;
+            # it must not suppress a retry when generation/citation verification itself failed.
+            if (state.get("retry_count", 0) < self.max_retries
+                    and state.get("_citation_retry_done") is not True):
+                state["_citation_retry_done"] = True
+                state["retryable"] = True
         _trace(state, "citation_check", passed=all_valid and claim_support_known, id_valid=all_valid, semantic_support_known=claim_support_known)
         return all_valid and claim_support_known
 
@@ -348,24 +380,32 @@ class QAWorkflow:
                     state.pop("_claims", None)
                     state.pop("_partial_docs", None)
                     state.pop("_partial_reason", None)
+                    state.pop("_verified_partial_state", None)
+                    state.pop("_partial_retry_done", None)
+                    state.pop("_citation_retry_done", None)
                     return state
-            if state["retry_count"] >= self.max_retries:
-                state["status"] = "abstained"
-                state["answer"] = "资料不足，无法基于当前证据可靠回答。"
-                state["citations"] = []
+            if state["retry_count"] >= self.max_retries or not state.get("retryable", True):
+                best = state.pop("_verified_partial_state", None)
                 state.pop("_claims", None)
                 state.pop("_partial_docs", None)
                 state.pop("_partial_reason", None)
-                _trace(state, "retry_or_abstain", action="abstain", retry_count=state["retry_count"])
-                return state
-            if not state.get("retryable", True):
+                state.pop("_partial_retry_done", None)
+                state.pop("_citation_retry_done", None)
+                if best is not None:
+                    state["status"] = "answered"
+                    state["answer"] = best["answer"]
+                    state["citations"] = best["citations"]
+                    state["citation_checks"] = best["citation_checks"]
+                    state["retrieval_results"] = best["retrieval_results"]
+                    state["evidence_reason"] = best["evidence_reason"]
+                    state["failure_reason"] = None
+                    _trace(state, "retry_or_abstain", action="fallback_verified_partial", retry_count=state["retry_count"])
+                    return state
                 state["status"] = "abstained"
                 state["answer"] = "资料不足，无法基于当前证据可靠回答。"
                 state["citations"] = []
-                state.pop("_claims", None)
-                state.pop("_partial_docs", None)
-                state.pop("_partial_reason", None)
-                _trace(state, "retry_or_abstain", action="abstain_non_retryable", retry_count=state["retry_count"])
+                _trace(state, "retry_or_abstain", action="abstain" if state["retry_count"] >= self.max_retries else "abstain_non_retryable",
+                       retry_count=state["retry_count"])
                 return state
             state["retry_count"] += 1
             _trace(state, "retry_or_abstain", action="retry_expanded_top_k", retry_count=state["retry_count"])
@@ -408,11 +448,24 @@ def build_langgraph(workflow: QAWorkflow):
 
     def retry(state):
         if not state.get("retryable", True) or state.get("retry_count", 0) >= workflow.max_retries:
+            best = state.pop("_verified_partial_state", None)
+            state.pop("_partial_docs", None)
+            state.pop("_partial_reason", None)
+            state.pop("_partial_retry_done", None)
+            state.pop("_citation_retry_done", None)
+            if best is not None:
+                state["status"] = "answered"
+                state["answer"] = best["answer"]
+                state["citations"] = best["citations"]
+                state["citation_checks"] = best["citation_checks"]
+                state["retrieval_results"] = best["retrieval_results"]
+                state["evidence_reason"] = best["evidence_reason"]
+                state["failure_reason"] = None
+                _trace(state, "retry_or_abstain", action="fallback_verified_partial", retry_count=state.get("retry_count", 0))
+                return state
             state["status"] = "abstained"
             state["answer"] = "资料不足，无法基于当前证据可靠回答。"
             state["citations"] = []
-            state.pop("_partial_docs", None)
-            state.pop("_partial_reason", None)
             _trace(state, "retry_or_abstain", action="abstain", retry_count=state.get("retry_count", 0))
             return state
         state["retry_count"] = state.get("retry_count", 0) + 1
@@ -424,6 +477,9 @@ def build_langgraph(workflow: QAWorkflow):
         state.pop("_citation_passed", None)
         state.pop("_partial_docs", None)
         state.pop("_partial_reason", None)
+        state.pop("_verified_partial_state", None)
+        state.pop("_partial_retry_done", None)
+        state.pop("_citation_retry_done", None)
         return state
 
     graph.add_node("retrieve", retrieve)
@@ -439,7 +495,7 @@ def build_langgraph(workflow: QAWorkflow):
     graph.add_conditional_edges("citation_check", route_citations, {"done": "done", "retry_or_abstain": "retry_or_abstain"})
     # retry_count counts retries after the initial retrieval, so two retries
     # permit three total retrieval attempts, matching QAWorkflow.run.
-    graph.add_conditional_edges("retry_or_abstain", lambda s: "stop" if s.get("status") == "abstained" else "again", {"stop": END, "again": "retrieve"})
+    graph.add_conditional_edges("retry_or_abstain", lambda s: "stop" if s.get("status") in {"abstained", "answered"} else "again", {"stop": END, "again": "retrieve"})
     graph.add_edge("done", END)
     return graph.compile()
 

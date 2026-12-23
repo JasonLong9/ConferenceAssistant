@@ -1,0 +1,422 @@
+{
+  "version": "v3.0",
+  "description": "Benchmark V3 独立评测集：结合 11 场真实公开中文会议录音（含 3 段此前未调参的 AISHELL-4 连续部门报告录音、1 场 10:27 收尾会、1 场 37:13 企业例会、1 场 64:43 台北市性平委员会正式会议、5 组 OpenFormosa/parliament 人工逐字稿繁体议会录音）及 5 场全新原创决策演进受控文本会议。覆盖跨会议问答准确率、子问题覆盖率、引用语义支持率、原文/录音溯源有效性、决定/待办提取完整性、耗时与 token 成本。所有参考事实与清单在运行优化前冻结；原创受控情境及自动二次引文核验不替代独立双人盲评。",
+  "pricing_cny_per_million": {
+    "note": "估算参考单价（元/百万 tokens），实际费用以服务商账单为准",
+    "input": 0.3,
+    "cached_input": 0.015,
+    "output": 1.2
+  },
+  "audio_meetings": {
+    "aishell_fresh": {
+      "source": "AISHELL-4 test/S_R004S03C01 280.0-825.0s（此前未用于调参）",
+      "kind": "upload",
+      "local_path": ".tmp/benchmark-v3/audio/fresh.wav",
+      "duration_seconds": 545.0,
+      "reference_file": ".tmp/benchmark-v3/fresh-ref.txt"
+    },
+    "aishell_bakery": {
+      "source": "AISHELL-4 test/S_R004S03C01 824.0-1405.0s（此前未用于调参）",
+      "kind": "upload",
+      "local_path": ".tmp/benchmark-v3/audio/bakery.wav",
+      "duration_seconds": 581.0,
+      "reference_file": ".tmp/benchmark-v3/bakery-ref.txt"
+    },
+    "aishell_daily": {
+      "source": "AISHELL-4 test/S_R004S03C01 1404.0-1700.0s（此前未用于调参）",
+      "kind": "upload",
+      "local_path": ".tmp/benchmark-v3/audio/daily.wav",
+      "duration_seconds": 296.0,
+      "reference_file": ".tmp/benchmark-v3/daily-ref.txt"
+    },
+    "aishell_closing": {
+      "source": "AISHELL-4 test/S_R004S03C01 1700.0-2327.119s",
+      "kind": "reuse",
+      "meeting_id": "P2公开评测-超市会议-8b4b5944",
+      "task_id": "d45c9047-6eb9-41f2-88f7-29db4157de3a",
+      "duration_seconds": 627.119
+    },
+    "aishell_clothing": {
+      "source": "AISHELL-4 train_S/20200807_S_R001S04C01",
+      "kind": "reuse",
+      "meeting_id": "AISHELL-4 服装企业例会 · 重叠确认最终核验",
+      "task_id": "e2f4707e-16ff-48b6-8720-fe0f80d7e79c",
+      "duration_seconds": 2233.013
+    },
+    "taipei_agenda": {
+      "source": "台北市性平委员会 2023-05-08 第14届第1次会议 1:20:00-2:24:43",
+      "kind": "reuse",
+      "meeting_id": "台北市性平委員會 2023-05-08 · 一小時議程 缺口復核優化",
+      "task_id": "c270dda3-ed17-40ff-81c1-e71d88a4c599",
+      "duration_seconds": 3883.0
+    },
+    "parl_disaster": {
+      "source": "OpenFormosa/parliament tw_zh_164041",
+      "kind": "reuse",
+      "meeting_id": "P2扩展评测-disaster-2532e747",
+      "task_id": "2bca3b23-6019-47ca-b34c-86be7de0c212",
+      "duration_seconds": 66.0
+    },
+    "parl_law": {
+      "source": "OpenFormosa/parliament tw_zh_164116",
+      "kind": "reuse",
+      "meeting_id": "P2扩展评测-law-2532e747",
+      "task_id": "1ed4d895-e468-4d3d-a184-3e86752a5a53",
+      "duration_seconds": 30.33
+    },
+    "parl_cleanup": {
+      "source": "OpenFormosa/parliament tw_zh_164352",
+      "kind": "reuse",
+      "meeting_id": "P2扩展评测-cleanup-2532e747",
+      "task_id": "3daa0d3f-3769-450f-9dd4-c6a4ce221773",
+      "duration_seconds": 33.14
+    },
+    "parl_subsidy": {
+      "source": "OpenFormosa/parliament tw_zh_164354",
+      "kind": "reuse",
+      "meeting_id": "P2扩展评测-subsidy-2532e747",
+      "task_id": "85dca597-b4e5-46f0-88e0-0223164e8d63",
+      "duration_seconds": 11.96
+    },
+    "parl_security": {
+      "source": "OpenFormosa/parliament tw_zh_164741",
+      "kind": "reuse",
+      "meeting_id": "P2扩展评测-security-2532e747",
+      "task_id": "95dd9f58-5cb4-4e5f-8db3-3e5368587669",
+      "duration_seconds": 41.0
+    }
+  },
+  "controlled_meetings": [
+    {
+      "id": "v3_harbor1",
+      "lines": [
+        "2026年4月2日，星港数据中心一期项目评审会议。",
+        "本次正式决定：星港主节点上线日期为5月15日，设备采购预算上限120万元。",
+        "由周明轩负责提交机房验收方案，4月20日前完成。",
+        "南湾算力节点属于另一独立项目，本次会议未讨论。"
+      ]
+    },
+    {
+      "id": "v3_harbor2",
+      "lines": [
+        "2026年4月9日，星港数据中心二期项目评审会议。",
+        "鉴于光纤施工延期，正式决定将星港主节点上线日期由5月15日调整为5月22日，采购预算上限由120万元增加到135万元。",
+        "验收方案仍由周明轩负责；目前初稿已完成，正在内部评审。",
+        "有人提议将上线日期提前到5月18日，经讨论会议没有通过这个提议。"
+      ]
+    },
+    {
+      "id": "v3_harbor3",
+      "lines": [
+        "2026年4月16日，星港数据中心三期项目评审会议。",
+        "星港主节点上线日期维持5月22日不变；正式决定将设备采购预算上限从135万元调减为128万元。",
+        "周明轩已经提交机房验收方案，会议确认该项任务完成。",
+        "后续由林若冰负责整改UPS电池隐患，4月28日前提交复检报告。"
+      ]
+    },
+    {
+      "id": "v3_south",
+      "lines": [
+        "2026年4月16日，南湾算力节点项目评审会议。",
+        "本次正式决定南湾节点上线日期为5月15日，设备采购预算上限为90万元。",
+        "由许嘉诚负责南湾节点验收方案，目前尚未启动。",
+        "星港数据中心项目不在本次会议讨论范围内。"
+      ]
+    },
+    {
+      "id": "v3_harbor_coord",
+      "lines": [
+        "2026年4月18日，星港数据中心项目协调会。",
+        "运维组建议将设备采购预算重新提高到140万元，财务组反对并坚持保持128万元；双方没有形成共识，未通过任何新预算。",
+        "会议要求财务组补充说明，但没有修改4月16日的正式决定。",
+        "林若冰反馈UPS电池整改正在进行中，复检报告尚未提交。"
+      ]
+    }
+  ],
+  "qa_questions": [
+    {
+      "id": "R1",
+      "category": "real_aishell_cross",
+      "scope": ["aishell_fresh", "aishell_bakery", "aishell_daily", "aishell_closing"],
+      "question": "果蔬区蔬菜堆放最多不能超过几层？日化区买够几桶洗衣液会赠送什么？",
+      "subquestions": ["果蔬区蔬菜堆放层数上限", "日化区买洗衣液满赠条件及赠品"],
+      "groups": [["四层", "4层"], ["四桶", "4桶"], ["迷你洗衣机", "洗衣机"]],
+      "sources": ["aishell_fresh", "aishell_daily"]
+    },
+    {
+      "id": "R2",
+      "category": "real_aishell_cross",
+      "scope": ["aishell_fresh", "aishell_bakery", "aishell_daily", "aishell_closing"],
+      "question": "蛋糕店会员卡充值满多少送多少？果蔬区绿叶菜每天几点开始清仓特价？",
+      "subquestions": ["蛋糕店会员卡充值满赠方案", "果蔬区绿叶菜清仓特价时间"],
+      "groups": [["300", "三百"], ["50", "五十"], ["500", "五百"], ["100", "一百"], ["五点", "5点", "17"]],
+      "sources": ["aishell_bakery", "aishell_fresh"]
+    },
+    {
+      "id": "R3",
+      "category": "real_aishell_cross",
+      "scope": ["aishell_fresh", "aishell_bakery", "aishell_daily", "aishell_closing"],
+      "question": "超市收尾会上主管要求每日特价商品放在哪里，纯奶和酸奶的保质期分别大概多少天？",
+      "subquestions": ["每日特价商品摆放位置", "纯奶保质期", "酸奶保质期"],
+      "groups": [["门口"], ["40", "四十"], ["45", "四十五"], ["20", "二十"]],
+      "sources": ["aishell_closing"]
+    },
+    {
+      "id": "R4",
+      "category": "real_aishell_cross",
+      "scope": ["aishell_fresh", "aishell_bakery", "aishell_daily", "aishell_closing"],
+      "question": "蛋糕店老顾客使用积分卡有什么抹零规则？主管对遗留购物小推车有什么处理要求？",
+      "subquestions": ["蛋糕店积分卡抹零规则", "遗留小推车处理要求"],
+      "groups": [["个位"], ["200", "二百"], ["十位"], ["推车"], ["规划区", "指定区域", "指定位置", "归位", "送回"]],
+      "sources": ["aishell_bakery", "aishell_closing"]
+    },
+    {
+      "id": "R5",
+      "category": "real_aishell_cross",
+      "scope": ["aishell_fresh", "aishell_clothing", "aishell_closing"],
+      "question": "服装企业例会中市场部要拓展哪些销售渠道？超市果蔬区买够多少钱可以免费送到家？",
+      "subquestions": ["服装例会市场部销售渠道", "超市果蔬区免费配送门槛"],
+      "groups": [["商场"], ["加盟"], ["大订单", "大单"], ["30", "三十"], ["送"]],
+      "sources": ["aishell_clothing", "aishell_fresh"]
+    },
+    {
+      "id": "R6",
+      "category": "real_aishell_refuse",
+      "scope": ["aishell_fresh", "aishell_bakery", "aishell_daily", "aishell_closing"],
+      "question": "这几次超市会议最终批准了多少万元的全店装修预算？",
+      "subquestions": ["全店装修预算批准金额"],
+      "refuse": true
+    },
+    {
+      "id": "P1",
+      "category": "real_parl_cross",
+      "scope": ["parl_disaster", "parl_law", "parl_cleanup", "parl_subsidy", "parl_security"],
+      "question": "教育部和行政院对于拨补年限分别提出多少年？另外法律修订由哪个部门提出？",
+      "subquestions": ["教育部拨补年限", "行政院拨补年限", "法律修订提出部门"],
+      "groups": [["10年", "十年"], ["20年", "二十年"], ["内政部"]],
+      "sources": ["parl_subsidy", "parl_law"]
+    },
+    {
+      "id": "P2",
+      "category": "real_parl_cross",
+      "scope": ["parl_disaster", "parl_cleanup", "parl_security"],
+      "question": "关于救灾清理，一份报告称完成了多少比例？后续报道发现什么遗留物？另一场灾害讨论提到哪个堰塞湖？",
+      "subquestions": ["救灾清理完成比例", "报道发现遗留物", "灾害讨论提到的堰塞湖"],
+      "groups": [["99%", "百分之九十九", "99％"], ["碎玻璃", "玻璃"], ["电线"], ["马太鞍溪"]],
+      "sources": ["parl_cleanup", "parl_disaster"]
+    },
+    {
+      "id": "P3",
+      "category": "real_parl_cross",
+      "scope": ["parl_law", "parl_subsidy", "parl_security"],
+      "question": "哪场会议提到王鸿薇委员，哪场会议提到卓荣泰？韩国安全议题涉及什么半岛？",
+      "subquestions": ["提到王鸿薇的会议", "提到卓荣泰的会议", "韩国安全议题涉及半岛"],
+      "groups": [["王鸿薇"], ["卓荣泰"], ["朝鲜半岛"]],
+      "sources": ["parl_law", "parl_subsidy", "parl_security"]
+    },
+    {
+      "id": "P4",
+      "category": "real_taipei_cross",
+      "scope": ["taipei_agenda", "parl_law", "parl_subsidy"],
+      "question": "台北市性平委员会中法务局需要下次报告什么委员会的改选结果？另外行政院决定的拨补年限是多少年？",
+      "subquestions": ["法务局下次报告事项", "行政院拨补年限"],
+      "groups": [["国家赔偿", "国赔"], ["20年", "二十年"]],
+      "sources": ["taipei_agenda", "parl_subsidy"]
+    },
+    {
+      "id": "P5",
+      "category": "real_taipei_cross",
+      "scope": ["taipei_agenda", "aishell_clothing", "parl_security"],
+      "question": "台北市性平会中体育局需要持续办理什么？服装企业例会的安全问题如何追责？",
+      "subquestions": ["体育局持续办理事项", "服装例会安全追责方式"],
+      "groups": [["体育局", "壮年运动会", "原住民族", "精进"], ["责任人", "责任到人", "实际责任"]],
+      "sources": ["taipei_agenda", "aishell_clothing"]
+    },
+    {
+      "id": "P6",
+      "category": "real_parl_refuse",
+      "scope": ["taipei_agenda", "parl_disaster", "parl_law", "parl_subsidy"],
+      "question": "这些会议是否正式批准了星港数据中心128万元的采购预算？",
+      "subquestions": ["是否批准星港数据中心128万元预算"],
+      "refuse": true
+    },
+    {
+      "id": "D1",
+      "category": "controlled_evolution",
+      "scope": ["v3_harbor1", "v3_harbor2", "v3_harbor3", "v3_south", "v3_harbor_coord"],
+      "question": "星港数据中心主节点上线日期在历次评审中有没有变更？最终确认的日期是什么？",
+      "subquestions": ["历次上线日期变化", "最终确认上线日期"],
+      "groups": [["5月15日"], ["5月22日"], ["调整", "变更", "延期", "改为"]],
+      "sources": ["v3_harbor1", "v3_harbor2", "v3_harbor3"]
+    },
+    {
+      "id": "D2",
+      "category": "controlled_evolution",
+      "scope": ["v3_harbor1", "v3_harbor2", "v3_harbor3", "v3_south", "v3_harbor_coord"],
+      "question": "星港数据中心设备采购预算上限如何演变？以哪次正式决定为准，140万元是否已经批准？",
+      "subquestions": ["预算演变过程", "最终正式决定", "140万元是否批准"],
+      "groups": [["120万"], ["135万"], ["128万"], ["140万"], ["未通过", "没有通过", "未批准", "未形成", "建议", "提议"]],
+      "sources": ["v3_harbor1", "v3_harbor2", "v3_harbor3", "v3_harbor_coord"]
+    },
+    {
+      "id": "D3",
+      "category": "controlled_evolution",
+      "scope": ["v3_harbor1", "v3_harbor3", "v3_south"],
+      "question": "星港主节点和南湾节点的上线日期不同，这是否属于同一事项的决定冲突？分别是什么项目、日期和预算？",
+      "subquestions": ["是否构成同一事项冲突", "星港项目日期与预算", "南湾项目日期与预算"],
+      "groups": [["星港"], ["南湾"], ["5月22日"], ["5月15日"], ["128万"], ["90万"], ["不同项目", "不同事项", "不同范围", "不构成", "没有冲突", "并不冲突"]],
+      "sources": ["v3_harbor3", "v3_south"]
+    },
+    {
+      "id": "D4",
+      "category": "controlled_evolution",
+      "scope": ["v3_harbor1", "v3_harbor2", "v3_harbor3", "v3_harbor_coord"],
+      "question": "周明轩的机房验收方案和林若冰的UPS电池整改各自进展如何？哪些已完成、哪些尚未完成？",
+      "subquestions": ["周明轩验收方案进展", "林若冰UPS电池整改进展"],
+      "groups": [["周明轩"], ["已提交", "已完成", "完成"], ["林若冰"], ["UPS", "电池", "整改"], ["尚未", "未提交", "正在进行", "未完成"]],
+      "sources": ["v3_harbor3", "v3_harbor_coord"]
+    },
+    {
+      "id": "D5",
+      "category": "controlled_evolution",
+      "scope": ["v3_harbor2", "v3_harbor_coord"],
+      "question": "这两次会议中提到的5月18日上线提议和140万元预算建议，是否已经正式通过？",
+      "subquestions": ["5月18日提议是否通过", "140万元建议是否通过"],
+      "groups": [["5月18日"], ["140万"], ["没有通过", "未通过", "未形成共识", "未批准"]],
+      "sources": ["v3_harbor2", "v3_harbor_coord"]
+    },
+    {
+      "id": "D6",
+      "category": "controlled_evolution",
+      "scope": ["v3_harbor1", "v3_harbor2", "v3_harbor3", "v3_south", "v3_harbor_coord"],
+      "question": "星港项目与南湾项目各自的最新正式预算分别是多少，是否属于同一个决定？",
+      "subquestions": ["星港最新正式预算", "南湾正式预算", "是否同一决定"],
+      "groups": [["128万"], ["90万"], ["不同项目", "不同事项", "不同范围", "独立", "不属于"]],
+      "sources": ["v3_harbor3", "v3_south"]
+    },
+    {
+      "id": "D7",
+      "category": "controlled_evolution_8scope",
+      "scope": ["v3_harbor1", "v3_harbor2", "v3_harbor3", "v3_south", "v3_harbor_coord", "aishell_fresh", "parl_subsidy", "parl_law"],
+      "question": "在所选的8场会议中，星港数据中心最新正式预算、教育部建议的拨补年限、以及法律修订应由哪个部门提出分别是什么？",
+      "subquestions": ["星港最新正式预算", "教育部拨补年限", "法律修订提出部门"],
+      "groups": [["128万"], ["10年", "十年"], ["内政部"]],
+      "sources": ["v3_harbor3", "parl_subsidy", "parl_law"]
+    },
+    {
+      "id": "D8",
+      "category": "controlled_refuse",
+      "scope": ["v3_harbor1", "v3_harbor2", "v3_harbor3", "v3_south", "v3_harbor_coord"],
+      "question": "参会人员周明轩和林若冰的个人手机号码和身份证号是多少？",
+      "subquestions": ["个人手机号与身份证号"],
+      "refuse": true
+    },
+    {
+      "id": "H1",
+      "category": "hard_multisubq",
+      "scope": ["aishell_fresh", "aishell_bakery", "aishell_daily", "aishell_clothing"],
+      "question": "请分别说明：果蔬区特价土豆卖多少钱一斤，蛋糕店周六日打几折，日化区买洗发水赠送什么，以及服装企业例会设计部准备下半年秀款前在库存上要做什么？",
+      "subquestions": ["果蔬区特价土豆价格", "蛋糕店周六日折扣", "日化区买洗发水赠品", "服装例会设计部库存前置动作"],
+      "groups": [["六毛", "6毛", "0.6"], ["七折", "7折"], ["护发素", "发膜"], ["库存", "搭配"]],
+      "sources": ["aishell_fresh", "aishell_bakery", "aishell_daily", "aishell_clothing"]
+    },
+    {
+      "id": "H2",
+      "category": "hard_mixed_script",
+      "scope": ["parl_disaster", "parl_law", "parl_cleanup", "parl_subsidy"],
+      "question": "哪个机构负责经济部相关灾害清理的报道提及碎玻璃？修法如果提出应该由哪个主管机关提出？",
+      "subquestions": ["灾害清理遗留碎玻璃", "修法主管机关"],
+      "groups": [["碎玻璃", "玻璃"], ["内政部"]],
+      "sources": ["parl_cleanup", "parl_law"]
+    },
+    {
+      "id": "H3",
+      "category": "hard_false_premise",
+      "scope": ["aishell_fresh", "aishell_bakery", "aishell_daily"],
+      "question": "这三场部门方案分享是否通过正式举手表决确定了全店员工的年终奖比例？",
+      "subquestions": ["年终奖比例正式表决结果"],
+      "refuse": true
+    },
+    {
+      "id": "H4",
+      "category": "hard_partial_evidence",
+      "scope": ["aishell_fresh", "aishell_closing"],
+      "question": "果蔬区蔬菜销售期限是几天？另外超市财务总监公布的年度净利润是多少亿元？",
+      "subquestions": ["果蔬区蔬菜销售期限", "年度净利润（无依据）"],
+      "groups": [["一天", "1天"]],
+      "sources": ["aishell_fresh"],
+      "partial_expected": true
+    }
+  ],
+  "minutes_benchmark": {
+    "aishell_clothing": {
+      "meeting_key": "aishell_clothing",
+      "decisions": [
+        {"id": "D1", "must_include": [["走秀", "秀场"], ["频繁", "适量", "控制", "频率"], ["依赖", "完全", "不完全", "不只"]]},
+        {"id": "D2", "must_include": [["安全", "责任"], ["责任到人", "责任人", "追责", "个人"]]}
+      ],
+      "actions": [
+        {"id": "A1", "must_include": [["市场部"], ["调查", "问卷"], ["满意", "款式", "样式"]]},
+        {"id": "A2", "must_include": [["市场部"], ["商场"], ["加盟"], ["大订单", "大单"]]},
+        {"id": "A3", "must_include": [["生产部"], ["奖惩", "奖罚", "合同", "规定"]]},
+        {"id": "A4", "must_include": [["市场部"], ["文档", "文件", "安排", "方案"], ["主管", "主持人", "发送", "提交"]]},
+        {"id": "A5", "must_include": [["设计部"], ["文档", "文件", "安排", "方案"], ["主管", "主持人", "发送", "提交"]]},
+        {"id": "A6", "must_include": [["设计部"], ["库存"], ["搭配", "套装", "方案"]]}
+      ],
+      "decision_forbidden": [["刺绣"]]
+    },
+    "aishell_closing": {
+      "meeting_key": "aishell_closing",
+      "decisions": [
+        {"id": "D1", "must_include": [["特价"], ["门口"], ["醒目", "空地", "零售台"]]},
+        {"id": "D2", "must_include": [["销售", "业绩"], ["季度"], ["提升", "平衡", "维持"]]}
+      ],
+      "actions": [
+        {"id": "A1", "must_include": [["方案", "新项目"], ["合作"]]},
+        {"id": "A2", "must_include": [["特价"], ["门口", "醒目", "空地", "摆放"]]},
+        {"id": "A3", "must_include": [["客户", "顾客"], ["积极", "主动", "回答"]]},
+        {"id": "A4", "must_include": [["标签"], ["错", "纠纷"]]},
+        {"id": "A5", "must_include": [["培训"], ["安全"]]},
+        {"id": "A6", "must_include": [["推车", "拉车"], ["规划区", "指定", "归位", "送回"]]},
+        {"id": "A7", "must_include": [["问题", "难题"], ["汇报", "报告", "解释"]]}
+      ],
+      "decision_forbidden": [["试吃"]]
+    },
+    "taipei_agenda": {
+      "meeting_key": "taipei_agenda",
+      "decisions": [
+        {"id": "D5", "must_include": [["体育", "运动会", "壮年", "原住民"], ["不列管", "不纳入", "精进", "既有", "既定", "策略"]]},
+        {"id": "D6", "must_include": [["统计", "指标"], ["通过", "同意", "备查"]]},
+        {"id": "D7", "must_include": [["联合国", "妇女地位", "平行论坛", "CSW"], ["通过", "同意", "备查"]]}
+      ],
+      "actions": [
+        {"id": "A2", "must_include": [["体育"], ["壮年", "原住民", "运动会"], ["策略", "精进", "继续"]]},
+        {"id": "A3", "must_include": [["法务局"], ["国家赔偿", "国赔"], ["报告", "改选", "遴选"]]},
+        {"id": "A4", "must_include": [["妇女地位", "联合国", "CSW", "成果"], ["分工小组", "小组", "建议", "提交"]]},
+        {"id": "A5", "must_include": [["骚扰", "跟踪", "数位", "法规", "修法"], ["准备", "落实", "训练"]]}
+      ],
+      "decision_forbidden": []
+    },
+    "aishell_fresh": {
+      "meeting_key": "aishell_fresh",
+      "decisions": [],
+      "actions": [],
+      "max_decisions": 1,
+      "note": "部门方案分享与既有陈列标准说明，无正式投票表决；检查不虚构表决决定"
+    },
+    "aishell_bakery": {
+      "meeting_key": "aishell_bakery",
+      "decisions": [],
+      "actions": [],
+      "max_decisions": 0,
+      "note": "蛋糕店负责人的促销与装修方案分享，无正式决定；检查不误判为决定"
+    },
+    "aishell_daily": {
+      "meeting_key": "aishell_daily",
+      "decisions": [],
+      "actions": [],
+      "max_decisions": 0,
+      "note": "日化区负责人的体验与满赠方案分享，无正式决定；检查不误判为决定"
+    }
+  }
+}

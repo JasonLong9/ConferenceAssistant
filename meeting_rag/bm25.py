@@ -5,16 +5,31 @@ import json
 import math
 import re
 from collections import Counter, defaultdict
+from functools import lru_cache
 
 
-TOKENIZER_ID = "unicode-cjk-char-bigram-v1"
+TOKENIZER_ID = "unicode-cjk-char-bigram-t2s-v1"
 _TOKEN_RE = re.compile(r"[A-Za-z]+(?:_[A-Za-z0-9]+)*|[0-9]+(?:[./:-][0-9]+)*|[\u4e00-\u9fff]+")
 
 
+@lru_cache(maxsize=1)
+def _simplifier():
+    try:
+        from opencc import OpenCC
+        return OpenCC("t2s")
+    except ImportError:
+        return None
+
+
+def _fold_script(text):
+    converter = _simplifier()
+    return converter.convert(text) if converter is not None else text
+
+
 def tokenize(text):
-    """Keep identifiers/numbers intact and add adjacent CJK bigrams."""
+    """Keep identifiers/numbers intact, fold Traditional->Simplified, and add CJK bigrams."""
     tokens = []
-    for match in _TOKEN_RE.finditer(text):
+    for match in _TOKEN_RE.finditer(_fold_script(text)):
         token = match.group(0).lower()
         tokens.append(token)
         if len(token) > 1 and all("\u4e00" <= char <= "\u9fff" for char in token):
