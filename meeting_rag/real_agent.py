@@ -414,8 +414,21 @@ def build_real_graph(service: RagService, client: ChatClient, *, initial_top_k: 
         max_retries = min(max_retries, budget_retries)
     def retrieve(question, meeting_id, top_k):
         adaptive = getattr(service, "retrieval", None) == "adaptive"
-        mode = ("rerank" if top_k > initial_top_k and getattr(service, "reranker", None) is not None
-                else "hybrid") if adaptive else None
+        plan = None
+        if adaptive:
+            from .retrieval import plan_retrieval
+            plan = plan_retrieval(
+                question,
+                initial_top_k=initial_top_k,
+                top_k=top_k,
+                selected_meeting_count=len(selected_meeting_ids) if selected_meeting_ids else 1,
+                retry_count=0 if top_k <= initial_top_k else 1,
+                has_reranker=getattr(service, "reranker", None) is not None,
+            )
+            mode = plan.mode
+            top_k = max(top_k, plan.top_k) if plan.complexity != "refusal_probe" else plan.top_k
+        else:
+            mode = None
         def search(query, limit, target=meeting_id):
             kwargs = {}
             if allowed_meeting_ids is not None:
