@@ -19,11 +19,12 @@ from meeting_rag.search_cache import RedisSearchCache
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--mock', action='store_true', help='run offline mock demo; no model or production data')
+    parser.add_argument('--lite', action='store_true', help='local text knowledge base; optional model API')
     parser.add_argument('--data-dir', default='.rag-real')
     parser.add_argument('--host', default='127.0.0.1')
     parser.add_argument('--port', type=int, default=8090)
-    parser.add_argument('--processing-db', default='.conferenceassistant/processing.sqlite3')
-    parser.add_argument('--processing-storage', default='.conferenceassistant/storage')
+    parser.add_argument('--processing-db')
+    parser.add_argument('--processing-storage')
     parser.add_argument('--model-mode', choices=('public', 'private', *PROVIDERS))
     parser.add_argument('--model-url')
     parser.add_argument('--retrieval', choices=('vector', 'bm25', 'hybrid', 'rerank', 'adaptive'))
@@ -31,9 +32,28 @@ def main():
     parser.add_argument('--milvus-uri', help='optional Milvus endpoint')
     parser.add_argument('--milvus-namespace', help='stable collection namespace for this data directory')
     args = parser.parse_args()
+    if args.mock and args.lite:
+        parser.error("choose either --mock or --lite")
+    directory = ".conferenceassistant-demo" if args.mock else ".conferenceassistant"
+    args.processing_db = args.processing_db or directory + "/processing.sqlite3"
+    args.processing_storage = args.processing_storage or directory + "/storage"
+    frontend = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+    frontend = frontend if (frontend / "index.html").is_file() else None
     if args.mock:
-        app = create_mock_app(processing_store=TaskStore(args.processing_db, args.processing_storage))
+        app = create_mock_app(processing_store=TaskStore(args.processing_db, args.processing_storage),
+                              frontend_dir=frontend)
         uvicorn.run(app, host=args.host, port=args.port)
+        return
+    if args.lite:
+        from meeting_rag.lite import create_lite_app
+        app, service = create_lite_app(
+            TaskStore(args.processing_db, args.processing_storage), frontend,
+            args.model_mode or os.getenv("CONFERENCE_MODEL_MODE", "mock"), args.model_url,
+        )
+        try:
+            uvicorn.run(app, host=args.host, port=args.port)
+        finally:
+            service.close()
         return
     from dotenv import load_dotenv
     from meeting_rag.real_agent import ChatClient, open_production_service

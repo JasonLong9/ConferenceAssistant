@@ -251,7 +251,9 @@ def _verify_resolution_group(client, candidates, batch):
     prompt = ("核对会议原文与候选决定、待办。合并同一类别、同一责任方、同一事项和动作的重复候选（例如同一段交办被分别写成‘发给主持人’和‘发给主管’，合并为一条并保留更准确具体的表述）；不同责任方、不同事项或不同动作必须保留。"
               "若已有各部门单独的完整待办，则将同一段中把这些部门合写的重复条目并入对应单条或去掉重复汇总，不要保留笼统且与具体任务重复的‘各部门提交相关材料’；但每个明确责任方的任务必须全部保留。"
               "依据原文纠正旧工作进度、未确认建议或仅说‘可以考虑/考虑使用/建议尝试’但未最终拍板的内容被误写成决定的情况，这类内容改为要点。"
-              "相反，已经明确确认的办理方案、管理制度（如责任制/追责规则）以及活动频率或策略原则（如‘适量/少量控制频率’‘不能完全依赖单一方式’），应保留在‘决定’中，不要仅因上下文包含部门汇报而退回‘要点’。"
+              "相反，主持人现场明确布置或会议确认的新办理方案、管理制度、活动频率或策略原则保留在决定。"
+              "若语境是部门业务介绍、培训或汇报日常标准，即使使用‘必须、不能、每天、负责’也是既有规定，改为要点；"
+              "同一议题的并列限制、频率、采用与不采用的策略共同表达完整决定，不拆成失去关键约束的零散条目。"
               "如果候选事项使用代称，回看原文将明确的完整名称和责任单位写入内容，并同时引用名称和实际处置对应编号。"
               "名称部分存在明显转写错词时，只保留可确认的名称部分，不照抄不明词语。"
               "保留原文可确认的数量、票数、处置范围、后续行动、任务对象、交付物及期限，若多个部门并列执行相同任务，必须保留全部责任方。"
@@ -381,6 +383,78 @@ def _review_action_gaps(client, segments, actions):
         except Exception as exc:
             logging.getLogger(__name__).warning("Minutes action gap review unavailable (%s)", type(exc).__name__)
             return []
+    with ThreadPoolExecutor(max_workers=min(3, len(windows))) as pool:
+        return [row for result in pool.map(review, windows) for row in result]
+
+
+def _review_resolution_gaps(client, segments, sections):
+    """Check local decision/assignment cues against already extracted items.
+
+    A cited segment can contain several distinct decisions or assignments.
+    Examine cues even when they overlap an existing note, retaining direct
+    quotations as a safeguard against adding unsupported facts.
+    """
+    cue = re.compile(r"決議|决议|決定|决定|議決|表決|表决|通過|通过|備查|备查|列管|解除|"
+                     r"同意|拍板|確認|确认|就這樣|就这样|照辦|照办|"
+                     r"不能完全|不要完全|频率|頻率|少量|不能太多|不能過多|仅仅凭|僅僅憑|完全.{0,8}靠|責任制|责任制|追责|追責|"
+                     r"會後|会后|散會|散会|請各|请各|交辦|交办|"
+                     r"提交|交給|交给|發給|发给|負責|负责|整理|彙整|汇总")
+    targets = [i for i, row in enumerate(segments) if cue.search(row["text"])]
+    windows = []
+    for i in targets:
+        start, end = max(0, i - 8), min(len(segments), i + 7)
+        if windows and start <= windows[-1][1] and end - windows[-1][0] <= 40:
+            windows[-1][1] = max(windows[-1][1], end)
+        else:
+            windows.append([start, end])
+    def review(window):
+        start, end = window
+        source = [(i + 1, segments[i]["text"]) for i in range(start, end)]
+        existing = {name: [row["text"] for row in sections[name]
+                           if any(start <= ref < end for ref in row["segments"])]
+                    for name in ("决定", "待办")}
+        prompt = (
+            "逐句审查连续会议转写及已有纪要，找出确实漏掉的决定和待办。"
+            "着重核对管理规则、禁止/限制条件、负责人责任制、议题末尾简短确认及会后并列交办。"
+            "只有本次会议主持人明确作出新指示、与会者确认的新安排或当事方承诺才提取。"
+            "部门业务培训、介绍现行工作规范或例行流程时，即使说必须、不能、每天执行，也不是本次新决定或待办。"
+            "结合会议开头和结尾判断是在分享既有流程还是制定新安排。"
+            "单方建议、旧进展、假设与普通应答必须排除。"
+            "同一议题的并列处置、限制、频率和渠道需合成完整事项，特别是活动频率与不能依赖单一方式的共同约束。"
+            "每个明确的动作、对象、负责人和期限均须保留。用转写中的具体用词，不能猜测错误或听不清的数字、名称。"
+            "已有条目若缺少同一事项的关键事实，只补充完整事项，不重复已有内容。每项必须提供来自所引编号中的"
+            "至少4个连续原文字符作为实际确认或交办的直接原话，不能只复制主题名。"
+            '返回 JSON：{"要点":[],"决定":[{"内容":"完整事项","依据":[1,2],"原话":"实际决定的原话"}],'
+            '"待办":[{"内容":"完整任务","依据":[3],"原话":"实际交办的原话"}]}。没有漏项时数组为空。'
+        )
+        try:
+            context = [(i + 1, segments[i]["text"]) for i in sorted(
+                set(range(0, min(5, len(segments)))) | set(range(max(0, len(segments)-7), len(segments))))]
+            value = client.complete_json(_batch_prompt(prompt, source),
+                                         json.dumps({"会议首尾语境": context, "原文": source, "已有纪要": existing}, ensure_ascii=False))
+            if not isinstance(value, dict):
+                return []
+            def normalize(text):
+                return re.sub(r"[^\w]", "", text)
+            checked = {}
+            for name in ("决定", "待办"):
+                checked[name] = []
+                for row in value.get(name, []) or []:
+                    if not isinstance(row, dict) or not isinstance(row.get("原话"), str):
+                        continue
+                    quote = normalize(row["原话"])
+                    refs = row.get("依据") or []
+                    if not isinstance(refs, list) or not all(type(ref) is int and start < ref <= end for ref in refs):
+                        continue
+                    cited = normalize("".join(segments[ref - 1]["text"] for ref in sorted(refs)))
+                    if len(quote) >= 4 and quote in cited:
+                        checked[name].append(row)
+            return _read_batch(checked, {i for i, _ in source})[0]
+        except Exception as exc:
+            logging.getLogger(__name__).warning("Resolution gap review unavailable (%s)", type(exc).__name__)
+            return []
+    if not windows:
+        return []
     with ThreadPoolExecutor(max_workers=min(3, len(windows))) as pool:
         return [row for result in pool.map(review, windows) for row in result]
 
@@ -675,6 +749,9 @@ def generate(client, segments, *, coverage=None, previous=None):
     if review_required:
         for name, row in _review_resolutions(client, segments):
             keep(name, row)
+        if len(segments) >= 12:
+            for name, row in _review_resolution_gaps(client, segments, sections):
+                keep(name, row)
         verified = _verify_resolutions(client, segments, all_groups, sections)
         for name in ("决定", "待办"):
             sections[name].clear()
@@ -688,6 +765,13 @@ def generate(client, segments, *, coverage=None, previous=None):
     # decision and a shorter standalone note. Remove only literal containment
     # with shared evidence, so opposite outcomes or distinct details survive.
     decisions = sections["决定"]
+    # An explicitly tentative formulation cannot itself be a finalized
+    # decision. Retain it in the discussion summary for later review.
+    tentative = re.compile(r"(?:可|可以|建议|暫|暂|尚待|拟|擬)(?:先|再|进一步)?考虑|尚未确定|待确认|未形成共识")
+    for row in list(decisions):
+        if tentative.search(row["text"]) and not re.search(r"正式决定|正式通过|明确批准", row["text"]):
+            keep("要点", row)
+            decisions.remove(row)
     def normalized_decision(row):
         return re.sub(r"[^\w]|的", "", row["text"].casefold())
     sections["决定"] = [

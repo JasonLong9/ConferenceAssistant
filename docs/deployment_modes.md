@@ -8,7 +8,9 @@
 | **Lite** | 普通开发者 | SQLite + 本地轻量存储 + 可选模型 API | `docker compose -f docker-compose.profiles.yml --profile lite up -d` |
 | **Full** | 完整业务环境 | MySQL + Milvus + Redis + GPU Worker + Prometheus/Grafana | 按 [deployment_v2.md](deployment_v2.md) 启动 `deploy/{mysql,redis,milvus}`（可叠加 `--profile observability`）及 API/GPU Worker |
 
-Demo 启动后访问 `http://127.0.0.1:8090/app/` 即可体验会议库、问答引用定位、拒答场景及可观测 `/metrics` 端点（`/api/agent/mode` 返回 `{"mock": true}`）。
+Demo 启动后访问 `http://127.0.0.1:8090/app/`，使用内置模拟会议体验会议库、问答引用定位和拒答，模拟数据与正式目录隔离。Docker 启动会自动构建前端；直接运行 Python 前先在 frontend 执行 `npm ci` 和 `npm run build`。
+
+Lite 访问 `http://127.0.0.1:8091/app/`，支持本地文字上传、持久化索引和原文检索。默认从检索结果直接展示原文，不生成模型答案。使用 Xing 时设置 `CONFERENCE_MODEL_MODE=xing` 和本机 `SILICONFLOW_API_KEY`，再启动 Lite，API 与 Worker 使用同一配置。音频转写需要 Full 模式及本机 ASR 模型。两种轻量模式默认仅映射本机回环端口，不提供公网登录服务。
 
 ## 模块化目录结构
 

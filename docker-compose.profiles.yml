@@ -34,7 +34,22 @@ services:
       - SILICONFLOW_API_KEY=${SILICONFLOW_API_KEY:-}
     volumes:
       - lite_data:/app/.conferenceassistant
-    command: ["python", "-X", "utf8", "-B", "scripts/run_agent_api.py", "--mock", "--host", "0.0.0.0", "--port", "8090", "--processing-db", "/app/.conferenceassistant/processing.sqlite3", "--processing-storage", "/app/.conferenceassistant/storage"]
+    command: ["python", "-X", "utf8", "-B", "scripts/run_agent_api.py", "--lite", "--host", "0.0.0.0", "--port", "8090", "--processing-db", "/app/.conferenceassistant/processing.sqlite3", "--processing-storage", "/app/.conferenceassistant/storage"]
+    depends_on:
+      - lite-worker
+
+  lite-worker:
+    profiles: ["lite"]
+    build:
+      context: .
+      dockerfile: Dockerfile.demo
+    environment:
+      - CONFERENCE_MODEL_MODE=${CONFERENCE_MODEL_MODE:-mock}
+      - SILICONFLOW_API_KEY=${SILICONFLOW_API_KEY:-}
+      - CONFERENCE_AI_MINUTES=1
+    volumes:
+      - lite_data:/app/.conferenceassistant
+    command: ["python", "-X", "utf8", "-B", "scripts/run_processing_worker.py"]
 
   prometheus:
     profiles: ["observability"]

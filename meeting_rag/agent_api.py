@@ -174,7 +174,10 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
 
     @app.get("/api/agent/mode")
     async def agent_mode():
-        return {"mock": bool(app.state.demo_mode)}
+        result = {"mock": bool(app.state.demo_mode)}
+        if hasattr(app.state, "runtime_mode"):
+            result["mode"] = app.state.runtime_mode
+        return result
 
     @app.get("/api/agent/metrics")
     async def agent_metrics():
@@ -307,6 +310,7 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                         meeting_ids=targets or ((request.meeting_id,) if request.meeting_id else None),
                     )
                     if structured is not None:
+                        resolve_decision_sources(structured, can_open_audio)
                         return structured, effective_question
                 except Exception as exc:
                     logger.warning("Decision graph lookup unavailable (%s)", type(exc).__name__)
@@ -625,6 +629,42 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
         return overview_answer(meeting_id, payload["segments"], notes, section, audio_task,
                                task_id=task["task_id"])
 
+    def resolve_decision_sources(state, can_open):
+        """Resolve graph records against their original task, never the latest version."""
+        for source in state.get("retrieval_results", []):
+            refs = source.pop("source_segments", [])
+            task_id = source.get("task_id")
+            if not processing_store or not can_open or not task_id or not refs:
+                continue
+            task = processing_store.get_task(task_id)
+            path = result_file(task)
+            if path is None or task["meeting_id"] != source["meeting_id"]:
+                continue
+            payload = json.loads(path.read_text(encoding="utf-8"))
+            # Only associate a graph title with evidence when it matches an
+            # original, unedited extraction in that exact version.
+            notes = (payload.get("source_minutes") if (payload.get("minutes_coverage") or {}).get("edited")
+                     else payload.get("minutes")) or {}
+            if not any(row.get("text") == source["content"] and sorted(row.get("segments", [])) == sorted(refs)
+                       and not row.get("manual") for section in ("决定", "待办") for row in notes.get(section, [])):
+                continue
+            segments = payload.get("segments", [])
+            if not all(type(i) is int and 0 <= i < len(segments) for i in refs):
+                continue
+            rows = [segments[i] for i in sorted(set(refs))]
+            source["content"] = "\n".join(row["text"] for row in rows)
+            source["source_type"] = "decision_graph_excerpt"
+            if audio_file(processing_store, task) and rows[0].get("start") is not None:
+                source.update(audio_task_id=task_id, start_time=rows[0]["start"], end_time=rows[-1].get("end"))
+            elif rows[0].get("line_start") is not None:
+                source.update(line_start=rows[0]["line_start"], line_end=rows[-1].get("line_end", rows[-1]["line_start"]))
+            try:
+                name = service.db.execute("SELECT meeting_name FROM meetings WHERE meeting_id=?", (source["meeting_id"],)).fetchone()
+                if name:
+                    source["meeting_name"] = name[0]
+            except Exception:
+                pass
+
     def attach_audio_sources(state):
         checked = {item.get("resolved_chunk_id") for item in state.get("citation_checks", []) if item.get("id_valid")}
         results = {}
@@ -708,6 +748,8 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
 
     @app.post("/api/process/recordings")
     def create_recording(meeting_id: str = Form(...)):
+        if app.state.demo_mode or getattr(app.state, "runtime_mode", None) == "lite":
+            raise HTTPException(status_code=422, detail="录音转写请使用完整模式")
         try:
             return store_or_503().create_session(meeting_id.strip())
         except ValueError as exc:
@@ -741,6 +783,10 @@ def create_agent_app(service: Any, client: Any, *, graph_factory: Optional[Calla
                               idempotency_key: Optional[str] = Header(default=None, alias="Idempotency-Key")):
         try:
             filename = file.filename or "upload.bin"
+            if app.state.demo_mode:
+                raise HTTPException(status_code=422, detail="演示模式使用内置示例，请在 Lite 或完整模式上传资料")
+            if getattr(app.state, "runtime_mode", None) == "lite" and Path(filename).suffix.lower() in AUDIO:
+                raise HTTPException(status_code=422, detail="Lite 支持文字资料，请使用完整模式进行音频转写")
             version = "processing-v1"
             if Path(filename).suffix.lower() in AUDIO:
                 from .audio_speakers import audio_config_version

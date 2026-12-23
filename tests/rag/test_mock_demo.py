@@ -20,4 +20,11 @@ class MockDemoTests(unittest.TestCase):
         self.assertEqual(response.status_code, 500)
         self.assertNotIn('answer', response.json())
 
+    def test_cross_meeting_selection_limits_sources(self):
+        response = self.client.post("/api/agent/ask", json={
+            "question": "星港预算", "meeting_ids": ["mock-meeting", "demo-harbor-1"]})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({source["meeting_id"] for source in response.json()["sources"]},
+                         {"mock-meeting", "demo-harbor-1"})
+
 if __name__ == '__main__': unittest.main()

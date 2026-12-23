@@ -173,6 +173,7 @@ backup_*/
 
 # Local dependencies and service state
 /.conferenceassistant/
+/.conferenceassistant-demo/
 node_modules/
 .tmp/
 .env.*

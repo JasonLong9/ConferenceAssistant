@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Empty, Input, Modal, Select, Space, Tag, Timeline, Typography, message } from "antd";
+import { Alert, Button, Card, Empty, Input, Modal, Popconfirm, Select, Space, Tag, Timeline, Typography, message } from "antd";
 import { BranchesOutlined, ImportOutlined, LinkOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined, WarningOutlined } from "@ant-design/icons";
 import type { AudioLocation, Workspace } from "./useWorkspace";
 
@@ -28,6 +28,7 @@ type Decision = {
 };
 
 type Relation = {
+  effective?: boolean;
   relation_id: string;
   from_type: string;
   from_id: string;
@@ -77,7 +78,7 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
   const [newName, setNewName] = useState("");
   const [newDesc, setNewDesc] = useState("");
   const [tlOpen, setTlOpen] = useState(false);
-  const [tlData, setTlData] = useState<{ decisions: Decision[]; relations: Relation[] } | null>(null);
+  const [tlData, setTlData] = useState<{ root_decision_id: string; decisions: Decision[]; relations: Relation[] } | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importMeetingId, setImportMeetingId] = useState("");
   const [importDate, setImportDate] = useState("");
@@ -188,6 +189,18 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
     setTlOpen(true);
   }
 
+  async function removeRelation(relationId: string) {
+    const r = await w.request(`/api/decisions/relations/${encodeURIComponent(relationId)}`, { method: "DELETE" });
+    if (!r.ok) {
+      void message.error("撤销关系失败，请稍后重试");
+      return;
+    }
+    void message.success("关系已撤销，决定状态已更新");
+    await loadBoard(projectId);
+    await loadProjects();
+    if (tlData) await openTimeline(tlData.root_decision_id);
+  }
+
   async function importFromMeeting() {
     if (!projectId || !importMeetingId || importing) return;
     setImporting(true);
@@ -242,7 +255,9 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
       }),
     });
     if (!r.ok) {
-      void message.error("添加关系失败");
+      const result = await r.json().catch(() => ({}));
+      void message.error(typeof result.detail === "string" && /[\u4e00-\u9fff]/.test(result.detail)
+        ? result.detail : "添加关系失败，请核对两条决定的状态和日期");
       return;
     }
     void message.success("已添加演变关系");
@@ -433,7 +448,10 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
                     </Space>
                     {rels.map((r) => (
                       <div key={r.relation_id} style={{ fontSize: 12, color: "#666", marginTop: 4 }}>
-                        ↳ {REL_LABEL[r.relation_type] || r.relation_type}{r.reason ? `：${r.reason}` : ""}
+                        ↳ {REL_LABEL[r.relation_type] || r.relation_type}{r.effective === false ? "（关系已失效）" : ""}{r.reason ? `：${r.reason}` : ""}
+                        <Popconfirm title="撤销这条演变关系？" description="系统将重新计算决定状态。" okText="撤销" cancelText="取消" onConfirm={() => removeRelation(r.relation_id)}>
+                          <Button size="small" type="link" danger>撤销关系</Button>
+                        </Popconfirm>
                       </div>
                     ))}
                   </div>

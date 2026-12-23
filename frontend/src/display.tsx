@@ -100,7 +100,7 @@ export function ResponseText({
           })}
         </div>
       </div>
-      {sources.length > 0 && <h3 className="sources">引用原文 · {sources.length} 处</h3>}
+      {sources.length > 0 && <h3 className="sources">回答出处 · {sources.length} 处</h3>}
       {sources.map((s, i) => (
         <details
           hidden={!expanded && i >= 3}
@@ -111,6 +111,8 @@ export function ResponseText({
         >
           <summary>
             {i + 1} · {titleOf(s.meeting_name || meeting)}
+            {s.source_type === "decision_graph" && " · 知识库记录（未核对原文）"}
+            {s.source_type === "decision_graph_excerpt" && " · 原文摘录"}
             {s.speaker_id && " · " + voice(s.speaker_id)}
             {s.start_time != null &&
               s.end_time != null &&

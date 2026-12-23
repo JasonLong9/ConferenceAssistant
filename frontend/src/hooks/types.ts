@@ -7,6 +7,7 @@ export type ProgressEvent = {
 };
 
 export type Source = {
+  source_type?: string;
   chunk_id: string;
   meeting_id: string;
   content: string;

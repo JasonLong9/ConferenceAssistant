@@ -235,7 +235,7 @@ export function Capture({
   const busy = w.processing;
   const submitted = busy || !!w.taskId;
   const [fileError, setFileError] = useState("");
-  const formats = ".txt,.md,.vtt,.srt,.wav,.mp3,.m4a,.mp4,.webm";
+  const formats = w.lightweightMode === "lite" ? ".txt,.md,.vtt,.srt" : ".txt,.md,.vtt,.srt,.wav,.mp3,.m4a,.mp4,.webm";
   useEffect(() => {
     if (!mode) {
       setFileError("");

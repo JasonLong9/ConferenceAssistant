@@ -59,7 +59,7 @@ def main():
             rag_service.ingest_chunks(chunks)
 
     client = None
-    if os.getenv("CONFERENCE_AI_MINUTES") == "1":
+    if os.getenv("CONFERENCE_AI_MINUTES") == "1" and os.getenv("CONFERENCE_MODEL_MODE") != "mock":
         from meeting_rag.real_agent import ChatClient
         try:
             client = ChatClient()

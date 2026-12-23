@@ -146,10 +146,33 @@ jobs:
           path: frontend/dist
           if-no-files-found: error
 
+  lightweight-deployment:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and start actual Demo and Lite containers
+        env:
+          CONFERENCE_MODEL_MODE: mock
+        run: docker compose -f docker-compose.profiles.yml --profile demo --profile lite up -d --build
+      - name: Verify both public HTTP entry points
+        run: |
+          python -m pip install requests
+          python scripts/verify_lightweight_modes.py
+      - name: Collect container logs
+        if: failure()
+        run: docker compose -f docker-compose.profiles.yml --profile demo --profile lite logs --tail 80
+      - name: Stop test containers
+        if: always()
+        run: docker compose -f docker-compose.profiles.yml --profile demo --profile lite down -v
+
   delivery:
     # Continuous delivery of the tested runtime; deployment remains per environment.
     if: (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && github.event_name != 'pull_request'
-    needs: [backend, db-integration, frontend]
+    needs: [backend, db-integration, frontend, lightweight-deployment]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

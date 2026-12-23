@@ -136,6 +136,58 @@ class DecisionGraphTests(unittest.TestCase):
         self.assertEqual(self.dg.query_intent("哪些待办连续三次会议都没有完成？"), "stalled_actions")
         self.assertIsNone(self.dg.query_intent("今天天气怎么样？"))
 
+    def test_status_recovery_and_scope(self):
+        from meeting_rag.decision_graph import _infer_decision_status
+        self.assertEqual(_infer_decision_status("设备预算待确认"), "proposed")
+        self.dg.create_project("P", project_id="p")
+        self.dg.create_project("Q", project_id="q")
+        self.dg.bind_meeting("p", "m1", "2026-04-01")
+        with self.assertRaises(ValueError):
+            self.dg.bind_meeting("q", "m1", "2026-04-01")
+        older = self.dg.create_decision("p", "预算100万", meeting_id="m1", decided_at="2026-04-01")
+        newer = self.dg.create_decision("p", "预算120万", decided_at="2026-04-02")
+        proposal = self.dg.create_decision("p", "预算待确认", status="proposed")
+        self.dg.create_decision("p", "搬迁三楼", meeting_id="m1")
+        with self.assertRaises(ValueError):
+            self.dg.add_relation("decision", proposal["decision_id"], "supersedes", "decision", older["decision_id"])
+        relation = self.dg.add_relation("decision", newer["decision_id"], "supersedes", "decision", older["decision_id"])
+        with self.assertRaises(ValueError):
+            self.dg.add_relation("decision", older["decision_id"], "supersedes", "decision", newer["decision_id"])
+        self.assertEqual(self.dg.get_decision(older["decision_id"])["status"], "superseded")
+        self.dg.update_decision(newer["decision_id"], status="proposed")
+        self.assertEqual(self.dg.get_decision(older["decision_id"])["status"], "active")
+        self.assertFalse(self.dg.list_relations(project_id="p")[0]["effective"])
+        self.dg.update_decision(newer["decision_id"], status="active")
+        self.dg.delete_relation(relation["relation_id"])
+        self.assertEqual(self.dg.get_decision(older["decision_id"])["status"], "active")
+        answer = self.dg.answer_structured_query("当前有效的预算决定有哪些？", meeting_ids=("m1",))
+        self.assertIn("预算100万", answer["answer"])
+        self.assertNotIn("搬迁", answer["answer"])
+        self.assertIsNone(answer["citation_checks"][0]["semantic_support"])
+
+    def test_original_text_locations_and_manual_edits(self):
+        from meeting_rag.processing import TaskStore
+        store = TaskStore(Path(self.tmp.name) / "processing.sqlite3", Path(self.tmp.name) / "storage")
+        tid = store.submit_file("m1", "sample.txt", "批准预算100万元".encode())
+        store.claim("test")
+        store.finish(tid, {"meeting_id": "m1", "segments": [{"text": "批准预算100万元", "line_start": 1, "line_end": 1}],
+                           "minutes": {"决定": [{"text": "批准预算100万元", "segments": [0]}]}}, "test")
+        self.dg.create_project("P", project_id="p")
+        self.dg.import_from_minutes("p", "m1", tid, [{"text": "批准预算100万元", "segments": [0]}])
+        service = Mock()
+        service.db.execute.return_value.fetchone.return_value = ("测试会议",)
+        app = create_agent_app(service, Mock(), processing_store=store, decision_graph=self.dg)
+        client = TestClient(app)
+        body = client.post("/api/agent/ask", json={"question": "当前有效的决定有哪些？", "meeting_id": "m1"}).json()
+        self.assertEqual(body["sources"][0]["line_start"], 1)
+        self.assertEqual(body["sources"][0]["task_id"], tid)
+        self.assertEqual(body["sources"][0]["content"], "批准预算100万元")
+        item = self.dg.active_decisions("p")[0]
+        self.dg.update_decision(item["decision_id"], title="批准预算200万元")
+        updated = client.post("/api/agent/ask", json={"question": "当前有效的决定有哪些？", "meeting_id": "m1"}).json()
+        self.assertNotIn("line_start", updated["sources"][0])
+        self.assertIsNone(updated["claims"][0]["semantic_support"])
+
     def test_structured_query_wired_into_agent_ask_with_scope_filter(self):
         class FakeService:
             db = Mock()

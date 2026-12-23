@@ -771,10 +771,10 @@ function App() {
         </Button>
       ) : (
         <>
-          <Button aria-label="开始录音" type="primary" icon={<AudioOutlined />} onClick={() => launch("录音")}>
+          <Button aria-label="开始录音" type="primary" disabled={!!w.lightweightMode} icon={<AudioOutlined />} onClick={() => launch("录音")}>
             开始录音
           </Button>
-          <Button aria-label="上传资料" icon={<CloudUploadOutlined />} onClick={() => launch("上传")}>
+          <Button aria-label="上传资料" disabled={w.lightweightMode === "demo"} icon={<CloudUploadOutlined />} onClick={() => launch("上传")}>
             上传资料
           </Button>
         </>
@@ -894,6 +894,9 @@ function App() {
           </div>
         )}
         {w.error && <Alert type="error" showIcon closable onClose={() => w.setError("")} message={w.error} />}
+        {w.lightweightMode && <Alert type="info" showIcon message={w.lightweightMode === "demo"
+          ? "演示模式 · 使用内置模拟会议，体验会议库和问答"
+          : "Lite 模式 · 支持上传文字资料，音频转写请使用完整模式"} />}
         {!capture && (!detail || detail !== w.uploadMeeting.trim() || w.progress?.index_status !== "ready") && w.taskId && w.progress?.done && (
           <Alert
             showIcon

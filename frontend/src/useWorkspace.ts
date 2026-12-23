@@ -39,6 +39,7 @@ export type {
 export function useWorkspace() {
   const [authOpen, setAuthOpen] = useState(false);
   const [access, setAccess] = useState<"account" | "token" | "anonymous" | null>(null);
+  const [lightweightMode, setLightweightMode] = useState<"demo" | "lite" | null>(null);
   const [scoped, setScoped] = useState(false);
   const [authError, setAuthError] = useState("");
   const [signing, setSigning] = useState(false);
@@ -412,7 +413,11 @@ export function useWorkspace() {
       }
       try {
         const r = await fetch("/api/agent/mode", { signal: controller.signal });
-        if (r.ok && !controller.signal.aborted) setAccess((current) => current ?? "anonymous");
+        if (r.ok && !controller.signal.aborted) {
+          const mode = await r.json();
+          setLightweightMode(mode.mode === "lite" ? "lite" : mode.mock ? "demo" : null);
+          setAccess((current) => current ?? "anonymous");
+        }
       } catch {
         // Offline or auth required.
       }
@@ -1124,6 +1129,7 @@ export function useWorkspace() {
     setAuthError,
     signing,
     access,
+    lightweightMode,
     scoped,
     authName,
     username,

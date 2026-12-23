@@ -174,7 +174,9 @@ def _infer_decision_status(text: str) -> str:
     t = text or ""
     if re.search(r"未通过|没有通过|否决|驳回|未获批准|未批准", t):
         return "rejected"
-    if re.search(r"未形成共识|建议|提议|拟将|拟把|待定|待确认|讨论中|暂未", t) and not re.search(r"正式决定|正式将|正式批准|确认|通过", t):
+    if re.search(r"未形成共识|待定|待确认|尚待|讨论中|暂未|未确定", t):
+        return "proposed"
+    if re.search(r"建议|提议|拟将|拟把", t) and not re.search(r"正式决定|正式将|正式批准|已确认|通过", t):
         return "proposed"
     if re.search(r"已确认完成|已完成|已交付|实施完成", t):
         return "completed"
@@ -233,6 +235,43 @@ class DecisionGraphStore:
         with self._connect() as db:
             for sql in MYSQL_SCHEMA if mysql_dsn else SQLITE_SCHEMA:
                 db.execute(sql)
+            db.execute("CREATE TABLE IF NOT EXISTS decision_base_status (decision_id VARCHAR(64) PRIMARY KEY, status VARCHAR(24) NOT NULL)")
+            self._begin_write(db)
+            for row in db.execute("SELECT decision_id,status FROM decisions").fetchall():
+                if db.execute("SELECT 1 FROM decision_base_status WHERE decision_id=?", (row["decision_id"],)).fetchone():
+                    continue
+                status = row["status"]
+                # Recover the pre-relation state for records written by earlier versions.
+                effect = {"superseded": ("supersedes", "active"), "rejected": ("rejects", "proposed")}.get(status)
+                if effect and db.execute("SELECT 1 FROM decision_relations WHERE to_type='decision' AND to_id=? AND from_type='decision' AND relation_type=?", (row["decision_id"], effect[0])).fetchone():
+                    status = effect[1]
+                db.execute("INSERT INTO decision_base_status VALUES (?,?)", (row["decision_id"], status))
+            self._refresh_statuses(db)
+
+    def _begin_write(self, db):
+        if self.mysql_dsn:
+            db.begin_write()
+        else:
+            db.execute("BEGIN IMMEDIATE")
+
+    @staticmethod
+    def _refresh_statuses(db):
+        rows = db.execute("SELECT d.decision_id,d.project_id,d.decided_at,d.status,b.status AS base_status FROM decisions d JOIN decision_base_status b ON d.decision_id=b.decision_id").fetchall()
+        records = {r["decision_id"]: r for r in rows}
+        effective = {key: r["base_status"] for key, r in records.items()}
+        for rel in db.execute("SELECT * FROM decision_relations WHERE from_type='decision' AND to_type='decision'").fetchall():
+            source, target = records.get(rel["from_id"]), records.get(rel["to_id"])
+            if not source or not target or source["project_id"] != target["project_id"]:
+                continue
+            if source["base_status"] not in {"active", "completed"} or (source["decided_at"] and target["decided_at"] and source["decided_at"] < target["decided_at"]):
+                continue
+            if rel["relation_type"] == "supersedes" and target["base_status"] == "active":
+                effective[target["decision_id"]] = "superseded"
+            elif rel["relation_type"] == "rejects" and target["base_status"] == "proposed":
+                effective[target["decision_id"]] = "rejected"
+        for key, status in effective.items():
+            if status != records[key]["status"]:
+                db.execute("UPDATE decisions SET status=?,updated_at=? WHERE decision_id=?", (status,time.time(),key))
 
     def _connect(self):
         if self.mysql_dsn:
@@ -306,6 +345,7 @@ class DecisionGraphStore:
 
     def delete_project(self, project_id: str) -> bool:
         with self._connect() as db:
+            self._begin_write(db)
             row = db.execute("SELECT 1 FROM decision_projects WHERE project_id=?", (project_id,)).fetchone()
             if not row:
                 return False
@@ -313,6 +353,7 @@ class DecisionGraphStore:
                 "SELECT decision_id FROM decisions WHERE project_id=?", (project_id,)
             ).fetchall()]
             for did in d_ids:
+                db.execute("DELETE FROM decision_base_status WHERE decision_id=?", (did,))
                 db.execute(
                     "DELETE FROM decision_relations WHERE (from_type='decision' AND from_id=?) OR (to_type='decision' AND to_id=?)",
                     (did, did),
@@ -330,10 +371,13 @@ class DecisionGraphStore:
             raise ValueError("meeting_date (YYYY-MM-DD) is required")
         now = time.time()
         with self._connect() as db:
+            self._begin_write(db)
             if not db.execute("SELECT 1 FROM decision_projects WHERE project_id=?", (project_id,)).fetchone():
                 raise ValueError("project not found")
-            existing = db.execute("SELECT 1 FROM meeting_timeline WHERE meeting_id=?", (meeting_id,)).fetchone()
+            existing = db.execute("SELECT project_id FROM meeting_timeline WHERE meeting_id=?", (meeting_id,)).fetchone()
             if existing:
+                if existing["project_id"] != project_id:
+                    raise ValueError("会议已绑定其他项目，请先明确处理原项目关联")
                 db.execute(
                     "UPDATE meeting_timeline SET project_id=?, meeting_date=?, sequence_no=?, updated_at=? WHERE meeting_id=?",
                     (project_id, date_str, int(sequence_no), now, meeting_id),
@@ -387,13 +431,20 @@ class DecisionGraphStore:
             raise ValueError("decision title must be between 1 and 500 characters")
         if status not in DECISION_STATUSES:
             raise ValueError(f"invalid decision status: {status}")
+        if status == "active" and _infer_decision_status(cleaned) in {"proposed", "rejected"}:
+            status = _infer_decision_status(cleaned)
         date_str = _validate_date(decided_at)
         segs = _parse_segments(source_segments or [])
         now = time.time()
         did = "dec-" + uuid.uuid4().hex[:12]
         with self._connect() as db:
+            self._begin_write(db)
             if not db.execute("SELECT 1 FROM decision_projects WHERE project_id=?", (project_id,)).fetchone():
                 raise ValueError("project not found")
+            if meeting_id:
+                binding = db.execute("SELECT project_id FROM meeting_timeline WHERE meeting_id=?", (meeting_id,)).fetchone()
+                if binding and binding["project_id"] != project_id:
+                    raise ValueError("会议已绑定其他项目")
             if not date_str and meeting_id:
                 tl = db.execute("SELECT meeting_date FROM meeting_timeline WHERE meeting_id=?", (meeting_id,)).fetchone()
                 if tl:
@@ -407,6 +458,7 @@ class DecisionGraphStore:
                  json.dumps(segs), 1 if manual else 0, now, now),
             )
             db.execute("UPDATE decision_projects SET updated_at=? WHERE project_id=?", (now, project_id))
+            db.execute("INSERT INTO decision_base_status VALUES (?,?)", (did, status))
             row = db.execute("SELECT * FROM decisions WHERE decision_id=?", (did,)).fetchone()
             return _row_to_decision(row)
 
@@ -454,15 +506,19 @@ class DecisionGraphStore:
     ) -> Optional[dict[str, Any]]:
         now = time.time()
         with self._connect() as db:
+            self._begin_write(db)
             row = db.execute("SELECT * FROM decisions WHERE decision_id=?", (decision_id,)).fetchone()
             if not row:
                 return None
             new_title = row["title"] if title is None else title.strip()
             if not new_title or len(new_title) > 500:
                 raise ValueError("decision title must be between 1 and 500 characters")
-            new_status = row["status"] if status is None else status
+            base = db.execute("SELECT status FROM decision_base_status WHERE decision_id=?", (decision_id,)).fetchone()
+            new_status = base["status"] if status is None else status
             if new_status not in DECISION_STATUSES:
                 raise ValueError(f"invalid decision status: {new_status}")
+            if new_status == "active" and _infer_decision_status(new_title) in {"proposed", "rejected"}:
+                new_status = _infer_decision_status(new_title)
             new_date = row["decided_at"] if decided_at is None else _validate_date(decided_at)
             new_summary = row["summary"] if summary is None else summary.strip()[:2000]
             new_topic = row["topic_key"] if topic_key is None else topic_key.strip()[:120]
@@ -472,10 +528,15 @@ class DecisionGraphStore:
                     manual=1, updated_at=? WHERE decision_id=?""",
                 (new_title, new_summary, new_status, new_topic, new_owner, new_date, now, decision_id),
             )
+            db.execute("UPDATE decision_base_status SET status=? WHERE decision_id=?", (new_status, decision_id))
+            if new_title != row["title"]:
+                db.execute("UPDATE decisions SET source_segments_json='[]' WHERE decision_id=?", (decision_id,))
+            self._refresh_statuses(db)
             return _row_to_decision(db.execute("SELECT * FROM decisions WHERE decision_id=?", (decision_id,)).fetchone())
 
     def delete_decision(self, decision_id: str) -> bool:
         with self._connect() as db:
+            self._begin_write(db)
             row = db.execute("SELECT 1 FROM decisions WHERE decision_id=?", (decision_id,)).fetchone()
             if not row:
                 return False
@@ -484,6 +545,8 @@ class DecisionGraphStore:
                 (decision_id, decision_id),
             )
             db.execute("DELETE FROM decisions WHERE decision_id=?", (decision_id,))
+            db.execute("DELETE FROM decision_base_status WHERE decision_id=?", (decision_id,))
+            self._refresh_statuses(db)
             return True
 
     def import_from_minutes(
@@ -547,14 +610,31 @@ class DecisionGraphStore:
         segs = _parse_segments(evidence_segments or [])
         now = time.time()
         with self._connect() as db:
+            self._begin_write(db)
             # Enforce same-project isolation for decision-to-decision relations.
             if from_type == "decision" and to_type == "decision":
-                d1 = db.execute("SELECT project_id FROM decisions WHERE decision_id=?", (from_id,)).fetchone()
-                d2 = db.execute("SELECT project_id FROM decisions WHERE decision_id=?", (to_id,)).fetchone()
+                d1 = db.execute("SELECT d.*,b.status AS base_status FROM decisions d JOIN decision_base_status b ON d.decision_id=b.decision_id WHERE d.decision_id=?", (from_id,)).fetchone()
+                d2 = db.execute("SELECT d.*,b.status AS base_status FROM decisions d JOIN decision_base_status b ON d.decision_id=b.decision_id WHERE d.decision_id=?", (to_id,)).fetchone()
                 if not d1 or not d2:
                     raise ValueError("referenced decision not found")
                 if d1["project_id"] != d2["project_id"]:
                     raise ValueError("cannot link decisions from different projects")
+                if relation_type in {"supersedes", "rejects"}:
+                    required = "active" if relation_type == "supersedes" else "proposed"
+                    if d1["base_status"] not in {"active", "completed"} or d2["base_status"] != required:
+                        raise ValueError("只有正式决定才能替代有效决定或否决提议")
+                    if d1["decided_at"] and d2["decided_at"] and d1["decided_at"] < d2["decided_at"]:
+                        raise ValueError("演变关系不能逆转会议日期")
+                    if relation_type == "supersedes":
+                        edges = db.execute("SELECT from_id,to_id FROM decision_relations WHERE relation_type='supersedes' AND from_type='decision' AND to_type='decision'").fetchall()
+                        pending, visited = [to_id], set()
+                        while pending:
+                            current = pending.pop()
+                            if current == from_id:
+                                raise ValueError("替代关系不能形成循环")
+                            if current not in visited:
+                                visited.add(current)
+                                pending.extend(e["to_id"] for e in edges if e["from_id"] == current)
             existing = db.execute(
                 """SELECT * FROM decision_relations
                     WHERE from_type=? AND from_id=? AND relation_type=? AND to_type=? AND to_id=?""",
@@ -571,25 +651,38 @@ class DecisionGraphStore:
                  evidence_meeting_id, evidence_task_id, json.dumps(segs), 1 if manual else 0,
                  max(0.0, min(1.0, float(confidence))), now),
             )
-            # Canonical direction: NEWER decision supersedes OLDER decision (from_id supersedes to_id).
-            if relation_type == "supersedes" and from_type == "decision" and to_type == "decision":
-                db.execute("UPDATE decisions SET status='superseded', updated_at=? WHERE decision_id=? AND status='active'",
-                           (now, to_id))
-            elif relation_type == "rejects" and from_type == "decision" and to_type == "decision":
-                db.execute("UPDATE decisions SET status='rejected', updated_at=? WHERE decision_id=? AND status='proposed'",
-                           (now, to_id))
+            self._refresh_statuses(db)
             return _row_to_relation(db.execute("SELECT * FROM decision_relations WHERE relation_id=?", (rid,)).fetchone())
 
     def delete_relation(self, relation_id: str) -> bool:
         with self._connect() as db:
+            self._begin_write(db)
             row = db.execute("SELECT * FROM decision_relations WHERE relation_id=?", (relation_id,)).fetchone()
             if not row:
                 return False
             db.execute("DELETE FROM decision_relations WHERE relation_id=?", (relation_id,))
+            self._refresh_statuses(db)
             return True
 
     def list_relations(self, *, project_id: Optional[str] = None, decision_id: Optional[str] = None) -> list[dict[str, Any]]:
         with self._connect() as db:
+            def project_relations(rows):
+                records = {r["decision_id"]: r for r in db.execute(
+                    "SELECT d.decision_id,d.project_id,d.decided_at,b.status AS base_status FROM decisions d JOIN decision_base_status b ON d.decision_id=b.decision_id"
+                ).fetchall()}
+                result = []
+                for row in rows:
+                    rel = _row_to_relation(row)
+                    source, target = records.get(rel["from_id"]), records.get(rel["to_id"])
+                    if rel["from_type"] == rel["to_type"] == "decision" and rel["relation_type"] in {"supersedes", "rejects"}:
+                        desired = "active" if rel["relation_type"] == "supersedes" else "proposed"
+                        rel["effective"] = bool(source and target and source["project_id"] == target["project_id"]
+                                                and source["base_status"] in {"active", "completed"} and target["base_status"] == desired
+                                                and (not source["decided_at"] or not target["decided_at"] or source["decided_at"] >= target["decided_at"]))
+                    else:
+                        rel["effective"] = True
+                    result.append(rel)
+                return result
             if decision_id:
                 rows = db.execute(
                     """SELECT * FROM decision_relations
@@ -597,7 +690,7 @@ class DecisionGraphStore:
                         ORDER BY created_at ASC""",
                     (decision_id, decision_id),
                 ).fetchall()
-                return [_row_to_relation(r) for r in rows]
+                return project_relations(rows)
             if project_id:
                 d_ids = [r["decision_id"] for r in db.execute(
                     "SELECT decision_id FROM decisions WHERE project_id=?", (project_id,)
@@ -612,8 +705,8 @@ class DecisionGraphStore:
                         ORDER BY created_at ASC""",
                     tuple(d_ids) + tuple(d_ids),
                 ).fetchall()
-                return [_row_to_relation(r) for r in rows]
-            return [_row_to_relation(r) for r in db.execute("SELECT * FROM decision_relations ORDER BY created_at ASC").fetchall()]
+                return project_relations(rows)
+            return project_relations(db.execute("SELECT * FROM decision_relations ORDER BY created_at ASC").fetchall())
 
     # ---- Core Temporal Queries ----
 
@@ -622,7 +715,7 @@ class DecisionGraphStore:
         rels = self.list_relations(project_id=project_id)
         superseded_count: dict[str, int] = {}
         for rel in rels:
-            if rel["relation_type"] == "supersedes" and rel["from_type"] == "decision":
+            if rel["relation_type"] == "supersedes" and rel["from_type"] == "decision" and rel["effective"]:
                 superseded_count[rel["from_id"]] = superseded_count.get(rel["from_id"], 0) + 1
         for item in items:
             item["supersedes_count"] = superseded_count.get(item["decision_id"], 0)
@@ -767,7 +860,8 @@ class DecisionGraphStore:
             }
             proposals.append(prop)
             if apply and conf >= 0.7:
-                rel = self.add_relation(
+                try:
+                    rel = self.add_relation(
                     "decision", fid, rtype, "decision", tid,
                     reason=prop["reason"],
                     evidence_meeting_id=prop["evidence_meeting_id"],
@@ -775,8 +869,12 @@ class DecisionGraphStore:
                     evidence_segments=prop["evidence_segments"],
                     manual=False,
                     confidence=prop["confidence"],
-                )
-                applied.append(rel)
+                    )
+                except ValueError:
+                    # The persistent write performs the authoritative validation.
+                    proposals.pop()
+                else:
+                    applied.append(rel)
         return {"project_id": project_id, "proposals": proposals, "applied": applied}
 
     def query_intent(self, question: str) -> Optional[str]:
@@ -802,6 +900,7 @@ class DecisionGraphStore:
         if not intent:
             return None
         scope = set(meeting_ids) if meeting_ids else None
+        named_projects = {p["project_id"] for p in self.list_projects() if p["name"] and p["name"] in question}
 
         def in_scope(mid: str) -> bool:
             if not mid:
@@ -823,6 +922,7 @@ class DecisionGraphStore:
                 "end_time": None,
                 "content": title,
             }
+            doc["source_segments"] = segs
             if task_id:
                 doc["task_id"] = task_id
             return doc
@@ -832,7 +932,12 @@ class DecisionGraphStore:
         lines: list[str] = []
 
         if intent == "active_decisions":
-            items = [d for d in self.active_decisions() if in_scope(d["meeting_id"])]
+            items = [d for d in self.active_decisions() if in_scope(d["meeting_id"])
+                     and (not named_projects or d["project_id"] in named_projects)]
+            topic = re.search(r"(?:有效|现行|生效)(?:的)?(.{1,6}?)(?:决定|决策|决议)", question)
+            if topic:
+                keyword = topic.group(1).strip("的")
+                items = [d for d in items if keyword in (d["title"] + d["topic_key"] + d["summary"])]
             if not items:
                 return None
             for d in items:
@@ -841,7 +946,7 @@ class DecisionGraphStore:
                 note = f"（替代了 {d['supersedes_count']} 项旧决定）" if d.get("supersedes_count") else ""
                 claim = f"{label}{d['title']}{note}"
                 docs.append(make_doc(cid, d["meeting_id"], d["title"], d["source_task_id"], d["source_segments"]))
-                checks.append({"claim": claim, "resolved_chunk_id": cid, "id_valid": True, "semantic_support": True})
+                checks.append({"claim": claim, "resolved_chunk_id": cid, "id_valid": True, "semantic_support": None})
                 lines.append(f"• {claim} [{cid}]")
             return {
                 "status": "answered",
@@ -867,7 +972,7 @@ class DecisionGraphStore:
                 claim = f"{row['title']}（负责人：{row['owner'] or '未指定'}，连续 {row['meeting_count']} 场未完成：{m_list}）"
                 docs.append(make_doc(cid, first_item.get("meeting_id") or "", row["title"],
                                      first_item.get("source_task_id") or "", first_item.get("source_segments") or []))
-                checks.append({"claim": claim, "resolved_chunk_id": cid, "id_valid": True, "semantic_support": True})
+                checks.append({"claim": claim, "resolved_chunk_id": cid, "id_valid": True, "semantic_support": None})
                 lines.append(f"• {claim} [{cid}]")
             return {
                 "status": "answered",
@@ -879,10 +984,11 @@ class DecisionGraphStore:
             }
 
         if intent == "evolution_timeline":
-            rels = [r for r in self.list_relations() if r["relation_type"] in {"supersedes", "proposes_change", "rejects"}]
+            rels = [r for r in self.list_relations() if r["effective"] and r["relation_type"] in {"supersedes", "proposes_change", "rejects"}]
             if not rels:
                 return None
-            decisions = {d["decision_id"]: d for d in self.list_decisions() if in_scope(d["meeting_id"])}
+            decisions = {d["decision_id"]: d for d in self.list_decisions() if in_scope(d["meeting_id"])
+                         and (not named_projects or d["project_id"] in named_projects)}
             matched_rels = [r for r in rels if r["from_id"] in decisions and r["to_id"] in decisions]
             if not matched_rels:
                 return None
@@ -893,8 +999,11 @@ class DecisionGraphStore:
                 reason = f"（原因：{r['reason']}）" if r["reason"] else ""
                 claim = f"[{fd['decided_at']}] {fd['title']} {rel_zh.get(r['relation_type'], r['relation_type'])} [{td['decided_at']}] {td['title']}{reason}"
                 docs.append(make_doc(cid, fd["meeting_id"], fd["title"], fd["source_task_id"], fd["source_segments"]))
-                checks.append({"claim": claim, "resolved_chunk_id": cid, "id_valid": True, "semantic_support": True})
-                lines.append(f"• {claim} [{cid}]")
+                target_cid = cid + "-previous"
+                docs.append(make_doc(target_cid, td["meeting_id"], td["title"], td["source_task_id"], td["source_segments"]))
+                for source_id in (cid, target_cid):
+                    checks.append({"claim": claim, "resolved_chunk_id": source_id, "id_valid": True, "semantic_support": None})
+                lines.append(f"• {claim} [{cid}] [{target_cid}]")
             return {
                 "status": "answered",
                 "answer": "决定演变记录（来自决策知识库）：\n" + "\n".join(lines),

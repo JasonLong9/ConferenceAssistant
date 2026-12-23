@@ -11,6 +11,18 @@ from meeting_rag.processing import TaskStore, MaterialProcessor, run_worker
 
 
 class BatchMinutesTests(unittest.TestCase):
+    def test_resolution_gap_requires_verbatim_support(self):
+        from meeting_rag.minutes import _review_resolution_gaps
+        client = Mock()
+        rows = [{"text": "讨论议程"} for _ in range(12)]
+        rows[4]["text"] = "正式决定控制活动频率"
+        client.complete_json.return_value = {"决定": [
+            {"内容": "控制活动频率", "依据": [5], "原话": "控制活动频率"},
+            {"内容": "预算增加", "依据": [5], "原话": "预算增加"},
+        ], "待办": []}
+        result = _review_resolution_gaps(client, rows, {"决定": [], "待办": []})
+        self.assertEqual(result, [("决定", {"text": "控制活动频率", "segments": [4]})])
+
     def test_empty_but_valid_batch_is_not_retried(self):
         client = Mock()
         client.complete_json.return_value = {"要点": [], "决定": [], "待办": []}
