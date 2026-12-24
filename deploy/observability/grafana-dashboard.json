@@ -8,99 +8,345 @@
       "id": 1,
       "type": "timeseries",
       "title": "API QPS（按路由/状态）",
-      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 8},
-      "targets": [{"expr": "sum by (route, status) (rate(ca_http_requests_total[1m]))", "legendFormat": "{{route}} {{status}}"}]
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "targets": [
+        {
+          "expr": "sum by (route, status) (rate(ca_http_requests_total[1m]))",
+          "legendFormat": "{{route}} {{status}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 2,
       "type": "timeseries",
       "title": "API 延迟 P50 / P95 / P99 (s)",
-      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 8},
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"expr": "histogram_quantile(0.50, sum by (le) (rate(ca_http_request_duration_seconds_bucket[5m])))", "legendFormat": "P50"},
-        {"expr": "histogram_quantile(0.95, sum by (le) (rate(ca_http_request_duration_seconds_bucket[5m])))", "legendFormat": "P95"},
-        {"expr": "histogram_quantile(0.99, sum by (le) (rate(ca_http_request_duration_seconds_bucket[5m])))", "legendFormat": "P99"}
-      ]
+        {
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(ca_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "P50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ca_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(ca_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "P99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 3,
       "type": "timeseries",
       "title": "RAG 召回/精排 P95 耗时 (s)",
-      "gridPos": {"x": 0, "y": 8, "w": 12, "h": 8},
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"expr": "histogram_quantile(0.95, sum by (le, mode) (rate(ca_rag_search_duration_seconds_bucket[5m])))", "legendFormat": "search {{mode}} P95"},
-        {"expr": "histogram_quantile(0.95, sum by (le) (rate(ca_rag_rerank_duration_seconds_bucket[5m])))", "legendFormat": "rerank P95"}
-      ]
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, mode) (rate(ca_rag_search_duration_seconds_bucket[5m])))",
+          "legendFormat": "search {{mode}} P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(ca_rag_rerank_duration_seconds_bucket[5m])))",
+          "legendFormat": "rerank P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 4,
       "type": "stat",
       "title": "精排触发率",
-      "gridPos": {"x": 12, "y": 8, "w": 6, "h": 4},
-      "targets": [{"expr": "sum(rate(ca_rag_rerank_total[5m])) / clamp_min(sum(rate(ca_rag_search_total[5m])), 1e-6)"}]
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(ca_rag_rerank_total[5m])) / clamp_min(sum(rate(ca_rag_search_total[5m])), 1e-6)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 5,
       "type": "stat",
       "title": "Redis 缓存命中率",
-      "gridPos": {"x": 18, "y": 8, "w": 6, "h": 4},
-      "targets": [{"expr": "sum(rate(ca_redis_cache_requests_total{result='hit'}[5m])) / clamp_min(sum(rate(ca_redis_cache_requests_total{result=~'hit|miss'}[5m])), 1e-6)"}]
+      "gridPos": {
+        "x": 18,
+        "y": 8,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(ca_redis_cache_requests_total{result='hit'}[5m])) / clamp_min(sum(rate(ca_redis_cache_requests_total{result=~'hit|miss'}[5m])), 1e-6)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 6,
       "type": "stat",
       "title": "Redis 降级次数",
-      "gridPos": {"x": 12, "y": 12, "w": 6, "h": 4},
-      "targets": [{"expr": "sum(ca_redis_degrade_total)"}]
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(ca_redis_degrade_total) or (0 * max(up{job=\"conferenceassistant-api\"} == 1))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 7,
       "type": "stat",
       "title": "MySQL 慢查询 (>200ms)",
-      "gridPos": {"x": 18, "y": 12, "w": 6, "h": 4},
-      "targets": [{"expr": "sum(ca_db_slow_queries_total)"}]
+      "gridPos": {
+        "x": 18,
+        "y": 12,
+        "w": 6,
+        "h": 4
+      },
+      "targets": [
+        {
+          "expr": "sum(ca_db_slow_queries_total) or (0 * max(up{job=\"conferenceassistant-api\"} == 1))",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 8,
       "type": "timeseries",
       "title": "LLM 延迟 P50/P95 与 Token 速率",
-      "gridPos": {"x": 0, "y": 16, "w": 12, "h": 8},
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"expr": "histogram_quantile(0.95, sum by (le, model) (rate(ca_llm_duration_seconds_bucket[5m])))", "legendFormat": "{{model}} P95"},
-        {"expr": "sum by (type) (rate(ca_llm_tokens_total[1m]))", "legendFormat": "tokens/s {{type}}"}
-      ]
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, model) (rate(ca_llm_duration_seconds_bucket[5m])))",
+          "legendFormat": "{{model}} P95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "sum by (type) (rate(ca_llm_tokens_total[1m]))",
+          "legendFormat": "tokens/s {{type}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 9,
       "type": "timeseries",
       "title": "LLM 估算费用 (CNY/h) 与失败率",
-      "gridPos": {"x": 12, "y": 16, "w": 12, "h": 8},
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"expr": "sum(rate(ca_llm_estimated_cost_cny_total[5m])) * 3600", "legendFormat": "CNY/h"},
-        {"expr": "sum(rate(ca_llm_requests_total{status='error'}[5m])) / clamp_min(sum(rate(ca_llm_requests_total[5m])), 1e-6)", "legendFormat": "LLM error rate"}
-      ]
+        {
+          "expr": "sum(rate(ca_llm_estimated_cost_cny_total[5m])) * 3600",
+          "legendFormat": "CNY/h",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "(sum(rate(ca_llm_requests_total{status='error'}[5m])) or (0 * sum(rate(ca_llm_requests_total[5m])))) / clamp_min(sum(rate(ca_llm_requests_total[5m])), 1e-6)",
+          "legendFormat": "LLM error rate",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 10,
       "type": "timeseries",
       "title": "GPU 显存占用 (MiB) & 利用率 (%)",
-      "gridPos": {"x": 0, "y": 24, "w": 12, "h": 8},
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"expr": "ca_asr_gpu_vram_used_mib", "legendFormat": "VRAM Used MiB"},
-        {"expr": "ca_asr_gpu_vram_total_mib", "legendFormat": "VRAM Total MiB"},
-        {"expr": "ca_asr_gpu_utilization_percent", "legendFormat": "GPU Util %"}
-      ]
+        {
+          "expr": "ca_asr_gpu_vram_used_mib",
+          "legendFormat": "VRAM Used MiB",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "ca_asr_gpu_vram_total_mib",
+          "legendFormat": "VRAM Total MiB",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "ca_asr_gpu_utilization_percent",
+          "legendFormat": "GPU Util %",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     },
     {
       "id": 11,
       "type": "timeseries",
       "title": "Worker 队列积压 / MySQL 连接使用率",
-      "gridPos": {"x": 12, "y": 24, "w": 12, "h": 8},
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
       "targets": [
-        {"expr": "ca_worker_tasks_total{status='queued'}", "legendFormat": "Queued tasks"},
-        {"expr": "ca_worker_oldest_queued_seconds", "legendFormat": "Oldest wait (s)"},
-        {"expr": "ca_db_connections_active / clamp_min(ca_db_connections_max, 1)", "legendFormat": "MySQL conn usage"}
-      ]
+        {
+          "expr": "sum(ca_worker_tasks_total{status='queued'}) or (0 * sum(ca_worker_tasks_total))",
+          "legendFormat": "Queued tasks",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "ca_worker_oldest_queued_seconds",
+          "legendFormat": "Oldest wait (s)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "ca_db_connections_active / clamp_min(ca_db_connections_max, 1)",
+          "legendFormat": "MySQL conn usage",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      }
     }
-  ]
+  ],
+  "uid": "conferenceassistant-obs"
 }

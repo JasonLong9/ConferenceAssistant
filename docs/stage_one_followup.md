@@ -26,7 +26,7 @@
 
 ## 原音频环境：发现兼容问题，保留覆盖限制
 
-原 Python：`C:/Users/James/AppData/Local/Programs/Python/Python39/python.exe`。torch 2.5.1+cu121、faster-whisper 1.1.1、CTranslate2 4.6.0 已安装。本次未安装或升级它们，RAG 继续使用独立 Python 3.12 环境。
+原 Python：`C:/Users/<user>/AppData/Local/Programs/Python/Python39/python.exe`。torch 2.5.1+cu121、faster-whisper 1.1.1、CTranslate2 4.6.0 已安装。本次未安装或升级它们，RAG 继续使用独立 Python 3.12 环境。
 
 直接 `import core` 未通过：setuptools 82.0.1 缺少 pkg_resources；补充进程级兼容路径后，又暴露旧 pandas 与 NumPy 的 ABI 不兼容。全局环境保持原样，在项目 `.audio-compat/` 安装 setuptools 80.9.0、pandas 2.2.3，通过 `sys.path` 仅影响验证进程。故不能声称“原环境无需准备即可直接运行”。
 

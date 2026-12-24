@@ -229,6 +229,76 @@ class DecisionGraphTests(unittest.TestCase):
             "当前仍然有效的决定有哪些？", self.meta, allowed_meeting_ids=frozenset({"other"})
         ))
 
+    def test_stalled_actions_continuity_negative_cases_and_scale_past_500(self):
+        self.dg.create_project("甲项目", project_id="proj-a")
+        self.dg.create_project("乙项目", project_id="proj-b")
+        for idx, (mid, dt) in enumerate(
+            (("a1", "2026-04-01"), ("a2", "2026-04-08"), ("a3", "2026-04-15"), ("a4", "2026-04-22"), ("a5", "2026-04-29")),
+            1,
+        ):
+            self.dg.bind_meeting("proj-a", mid, dt, sequence_no=idx)
+        self.dg.bind_meeting("proj-b", "b1", "2026-04-01", sequence_no=1)
+        self.dg.bind_meeting("proj-b", "b2", "2026-04-08", sequence_no=2)
+
+        # Negative 1: Non-consecutive meetings 1/3/5 must NOT alert.
+        g1 = self.meta.create_action("a1", "非连续事项135", owner="张三", status="pending")
+        g2 = self.meta.create_action("a3", "非连续事项135", owner="张三", status="in_progress", related_item_id=g1["item_id"])
+        self.meta.create_action("a5", "非连续事项135", owner="张三", status="pending", related_item_id=g2["item_id"])
+
+        # Negative 2: Non-consecutive meetings 1/2/4 must NOT alert.
+        h1 = self.meta.create_action("a1", "非连续事项124", owner="李四", status="pending")
+        h2 = self.meta.create_action("a2", "非连续事项124", owner="李四", status="pending", related_item_id=h1["item_id"])
+        self.meta.create_action("a4", "非连续事项124", owner="李四", status="pending", related_item_id=h2["item_id"])
+
+        # Negative 3: Unrelated unlinked actions in consecutive meetings 1/2/3 must NOT alert.
+        self.meta.create_action("a1", "独立任务甲", owner="王五", status="pending")
+        self.meta.create_action("a2", "独立任务乙", owner="王五", status="pending")
+        self.meta.create_action("a3", "独立任务丙", owner="王五", status="pending")
+
+        # Negative 4: Cross-project linked group spanning 3 meetings (2 in proj-a, 1 in proj-b) must NOT alert.
+        x1 = self.meta.create_action("a1", "跨项目关联任务", owner="赵六", status="pending")
+        x2 = self.meta.create_action("a2", "跨项目关联任务", owner="赵六", status="pending", related_item_id=x1["item_id"])
+        self.meta.create_action("b1", "跨项目关联任务", owner="赵六", status="pending", related_item_id=x2["item_id"])
+
+        # Negative 5: >500 noise actions (all pending) must not truncate the real stalled chain!
+        for i in range(520):
+            self.meta.create_action("a1", f"常规噪声待办-{i}", owner="系统", status="pending")
+
+        # Positive: Consecutive 1/2/3 plus non-consecutive 5 -> alerts with exact 3-meeting streak [a1, a2, a3].
+        s1 = self.meta.create_action("a1", "真实连续滞留项", owner="林若冰", status="pending")
+        s2 = self.meta.create_action("a2", "真实连续滞留项", owner="林若冰", status="in_progress", related_item_id=s1["item_id"])
+        s3 = self.meta.create_action("a3", "真实连续滞留项", owner="林若冰", status="in_progress", related_item_id=s2["item_id"])
+        self.meta.create_action("a5", "真实连续滞留项", owner="林若冰", status="pending", related_item_id=s3["item_id"])
+
+        stalled_a = self.dg.stalled_actions(self.meta, project_id="proj-a", min_meetings=3)
+        self.assertEqual([row["title"] for row in stalled_a], ["真实连续滞留项"])
+        self.assertEqual(stalled_a[0]["project_id"], "proj-a")
+        self.assertEqual(stalled_a[0]["meeting_count"], 3)
+        self.assertEqual([m["meeting_id"] for m in stalled_a[0]["meetings"]], ["a1", "a2", "a3"])
+
+        # project_id=None still isolates by project and finds the exact same single alert.
+        stalled_all = self.dg.stalled_actions(self.meta, min_meetings=3)
+        self.assertEqual([row["title"] for row in stalled_all], ["真实连续滞留项"])
+
+        # Completing an item in the chain removes the alert.
+        self.meta.update_action(s3["item_id"], status="done")
+        self.assertEqual(self.dg.stalled_actions(self.meta, project_id="proj-a", min_meetings=3), [])
+        # Re-open and verify permission scoping in answer_structured_query.
+        self.meta.update_action(s3["item_id"], status="in_progress")
+        ans = self.dg.answer_structured_query(
+            "甲项目有哪些待办连续未完成？", self.meta, allowed_meeting_ids=frozenset({"a1", "a2", "a3", "a5"})
+        )
+        self.assertIsNotNone(ans)
+        self.assertIn("真实连续滞留项", ans["answer"])
+        # Missing even one meeting permission hides the chain instead of leaking it.
+        self.assertIsNone(self.dg.answer_structured_query(
+            "甲项目有哪些待办连续未完成？", self.meta, allowed_meeting_ids=frozenset({"a1", "a2"})
+        ))
+        # Naming a different project filters it out.
+        self.assertIsNone(self.dg.answer_structured_query(
+            "乙项目有哪些待办连续未完成？", self.meta, allowed_meeting_ids=frozenset({"a1", "a2", "a3", "a5"})
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()

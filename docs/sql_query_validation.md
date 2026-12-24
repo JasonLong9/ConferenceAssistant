@@ -65,7 +65,7 @@ python -B -m unittest discover -s tests/rag -v
 脚本只创建一次性合成数据库，没有生产数据库路径参数。输出采用独占创建，不覆盖旧报告。
 可调整 `--tasks`、`--meetings`、`--repeats`，默认 50000 / 10000 / 40。
 如环境限制系统临时目录，请先创建可写临时目录，并在当前进程设置 `TEMP` / `TMP`。
-本机实际使用 `D:\ConferenceAssistant-plus\sql_validation_tmp`。
+本机验证使用仓库根目录下的 `sql_validation_tmp/`。
 
 本次实际运行：Python 3.9.12、SQLite 3.37.2、Windows、任务库 WAL。
 `.venv-rag` 当前缺少 FastAPI 和 multipart，首次测试未能导入；随后改用依赖完整的

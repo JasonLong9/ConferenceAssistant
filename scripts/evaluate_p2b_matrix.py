@@ -114,6 +114,7 @@ def main():
         warm_scope = frozenset(meetings[k]["meeting_id"] for k in questions[0]["scope"])
         for m in ("bm25", "vector", "hybrid", "rerank"):
             service.search("预热查询", None, 5, allowed_meeting_ids=warm_scope, mode=m)
+        report["ranking_basis"] = "workflow_final_retrieval_results"
 
         # Rotate mode execution order per question to reduce provider prefix-cache bias.
         results_by_mode: dict[str, list[dict[str, Any]]] = {m: [] for m in MODES}
@@ -126,11 +127,6 @@ def main():
             label = "所选会议：" + "；".join(scope_ids)
             for mode in ordered_modes:
                 service.retrieval = mode
-                r_mode = "hybrid" if mode == "adaptive" else mode
-                r_docs = service.search(q["question"], None, 5, allowed_meeting_ids=scope_set, mode=r_mode)
-                ranked_ids = [d["chunk_id"] for d in r_docs]
-                rm = ranking_metrics(ranked_ids, relevant_map[q["id"]], 5) if not q.get("refuse") else None
-
                 graph = build_real_graph(
                     service, client, initial_top_k=3, max_retries=1,
                     scope_label=label, allowed_meeting_ids=scope_set, selected_meeting_ids=scope_ids,
@@ -143,6 +139,17 @@ def main():
                 )
                 elapsed_s = round(time.perf_counter() - t0, 3)
                 u_delta = usage_diff(u0, client.usage_snapshot())
+                # Measure ranking against the ACTUAL final retrieved evidence used by the workflow
+                # (so adaptive RAG reflects its real runtime retrieval/escalation, never a stand-in hybrid call).
+                final_docs = state.get("retrieval_results") or []
+                seen_cids: set[str] = set()
+                ranked_ids: list[str] = []
+                for doc in final_docs:
+                    cid = doc.get("chunk_id")
+                    if cid and cid not in seen_cids:
+                        seen_cids.add(cid)
+                        ranked_ids.append(cid)
+                rm = ranking_metrics(ranked_ids, relevant_map[q["id"]], 5) if not q.get("refuse") else None
                 pub = _public_result(state)
                 ans = pub.get("answer", "") if pub.get("status") == "answered" else ""
                 ans_norm = norm(ans)

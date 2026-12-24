@@ -328,6 +328,56 @@ class WorkspaceMetaStore:
             rows = db.execute(sql, tuple(params)).fetchall()
         return [self._serialize_action(row) for row in rows]
 
+    def iter_all_actions(
+        self,
+        *,
+        meeting_ids: Optional[list[str] | set[str] | tuple[str, ...]] = None,
+        batch_size: int = 500,
+    ):
+        """Yield all matching action items without the public API's 500-row cap.
+
+        Uses keyset pagination on item_id so large workspaces never silently
+        truncate stalled-action continuity checks.
+        """
+        step = max(1, min(int(batch_size), 1000))
+        if meeting_ids is not None:
+            unique_ids = sorted({mid for mid in meeting_ids if mid})
+            if not unique_ids:
+                return
+            for offset in range(0, len(unique_ids), 200):
+                chunk = unique_ids[offset:offset + 200]
+                placeholders = ",".join("?" for _ in chunk)
+                last_id = ""
+                while True:
+                    sql = (
+                        ACTION_SELECT
+                        + f" WHERE a.meeting_id IN ({placeholders}) AND a.item_id > ?"
+                        " ORDER BY a.item_id ASC LIMIT ?"
+                    )
+                    with self._connect() as db:
+                        rows = db.execute(sql, (*chunk, last_id, step)).fetchall()
+                    if not rows:
+                        break
+                    for row in rows:
+                        yield self._serialize_action(row)
+                    last_id = rows[-1]["item_id"]
+                    if len(rows) < step:
+                        break
+            return
+
+        last_id = ""
+        while True:
+            sql = ACTION_SELECT + " WHERE a.item_id > ? ORDER BY a.item_id ASC LIMIT ?"
+            with self._connect() as db:
+                rows = db.execute(sql, (last_id, step)).fetchall()
+            if not rows:
+                break
+            for row in rows:
+                yield self._serialize_action(row)
+            last_id = rows[-1]["item_id"]
+            if len(rows) < step:
+                break
+
     def create_action(
         self,
         meeting_id: str,

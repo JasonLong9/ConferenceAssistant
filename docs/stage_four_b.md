@@ -43,7 +43,7 @@ python scripts/run_agent_api.py --data-dir .rag-real --host 127.0.0.1 --port 809
 
 本次仅尝试本机运行验收，没有修改应用代码，没有调用真实模型、读取生产会议数据或重跑 Q04/Q07/Q10；未覆盖历史记录。
 
-验证环境：项目目录 `D:\ConferenceAssistant-plus`，Windows PowerShell，受限工作区命令执行环境。启动参数使用现有 `--mock` 分支；未能创建 Python 进程，因此本次无法确认 Python 运行时版本或 uvicorn 运行信息。
+验证环境：项目根目录，Windows PowerShell，受限工作区命令执行环境。启动参数使用现有 `--mock` 分支；未能创建 Python 进程，因此本次无法确认 Python 运行时版本或 uvicorn 运行信息。
 
 实际启动命令（仅尝试一次）：
 

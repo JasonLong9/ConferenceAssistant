@@ -1,0 +1,138 @@
+{
+  "schema_version": "3.1-expanded-ai-draft",
+  "base_frozen_file": "eval_data/benchmark_v3.json",
+  "do_not_replace_v3_baseline": true,
+  "annotation_status": {
+    "method": "ai_assisted_transcript_audit",
+    "human_review_status": "pending_independent_double_blind_review",
+    "human_reviewers": 0,
+    "note": "同批会议衍生的诊断集，非独立留出集。记录经双模型一致核对并对照原始转写验证的扩充项，不得替代冻结的 eval_data/benchmark_v3.json 基线分数。"
+  },
+  "holdout_negative_controls": [
+    "aishell_fresh",
+    "aishell_bakery",
+    "aishell_daily",
+    "parl_disaster",
+    "parl_law",
+    "parl_cleanup",
+    "parl_subsidy",
+    "parl_security"
+  ],
+  "audit_notes": {
+    "matched_but_both_rejected_note": "aishell_closing 的 hr-e378b449fd7f（#65-67）被双模型判为重复，是因为它与更完整的 hr-b6794a827fad（#65-70）语义重复；原一对一计分图将短副本配对 A3、完整项配对 A4，提示后续人工评测需明确“一条复合待办覆盖两条子参考”的评分规则，而非删除参考项。",
+    "missed_in_round2_audit": [
+      "aishell_clothing D1（活动需少量、不完全依赖走秀）：原文 #128-132 明确成立，round2 未与 #122-127 直播建议拆分合并。",
+      "aishell_closing D1（门口空地特价区规则）：原文 #56-64 明确成立，round2 被归入待办与要点。",
+      "aishell_closing A1（新项目/方案与跨部门合作）：原文 #50-55 明确成立，round2 仅含合作缺词表词。",
+      "taipei_agenda D6/D7：冻结转写与双解码均无可靠通过/备查一致证据，继续保持不臆测。",
+      "taipei_agenda A4：冻结任务 c270dda3 缺 59:42-59:53 恢复片段（新正式长会 8e6894be 已补回）。"
+    ],
+    "extracted_core_checks": [
+      {"meeting_key": "aishell_clothing", "segments": [200, 201], "note": "各车间正常与加班生产注意安全，尤其是机械操作安全（易被并入复合条或漏引 #201）。"},
+      {"meeting_key": "aishell_clothing", "segments": [195, 196, 198], "note": "生产部与市场部配合，在最短时间内保质保量完成设计部新款（应与 #202 维修表扬分离）。"}
+    ]
+  },
+  "added_references": {
+    "aishell_clothing": {
+      "decisions": [
+        {
+          "id": "D3_ext",
+          "source_candidate_id": "hr-a33e82b7e610",
+          "must_include": [["不以降价", "不降价", "不靠降价", "不主打降价", "不是降价", "不打价格战", "不以价格"], ["视觉", "广告", "秀场"]],
+          "source_segments": [89, 90, 91, 92, 118, 119],
+          "source_basis": "发言重申促销不以降价为主要手段，而以秀场视觉效果和广告效应吸引顾客。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        },
+        {
+          "id": "D4_ext",
+          "source_candidate_id": "hr-32408256f666",
+          "must_include": [["安全通道"], ["禁止", "不得", "严禁", "不能", "保持畅通", "畅通无阻"]],
+          "source_segments": [248, 249, 250, 251],
+          "source_basis": "明确规定仓库安全通道禁止堆放任何杂物、误放即清理并随时保持畅通。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        }
+      ],
+      "actions": [
+        {
+          "id": "A7_ext",
+          "source_candidate_id": "hr-95fc5ef16de5",
+          "must_include": [["市场部"], ["线下", "门店"], ["沟通", "秀场"]],
+          "source_segments": [93, 94],
+          "source_basis": "明确要求市场部与所有线下销售门店沟通秀场活动安排。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        },
+        {
+          "id": "A8_ext",
+          "source_candidate_id": "hr-e54021a3c738",
+          "must_include": [["设计部"], ["配合"], ["穿搭", "搭配", "秀场"]],
+          "source_segments": [94, 95],
+          "source_basis": "明确要求设计部配合市场部完成服装穿搭与秀场安排。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        },
+        {
+          "id": "A9_ext",
+          "source_candidate_id": "hr-c71568c6567c",
+          "must_include": [["设计部"], ["男装"], ["成衣", "展示", "查看", "趋势"]],
+          "source_segments": [158, 159, 160, 168, 169, 170, 171],
+          "source_basis": "设计部承诺带相关人员查看已做男装成衣并结合市场部调查推进男装趋势。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        },
+        {
+          "id": "A10_ext",
+          "source_candidate_id": "hr-c20a33ef5508",
+          "must_include": [["市场部"], ["综艺"], ["合作", "样衣"]],
+          "source_segments": [187, 188, 191, 192, 193],
+          "source_basis": "明确交办市场部洽谈综艺节目服装合作并共同挑选样衣。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        },
+        {
+          "id": "A11_ext",
+          "source_candidate_id": "hr-1de82e6e544b",
+          "must_include": [["生产部"], ["仓库"], ["检查", "火灾", "明火", "安全通道"]],
+          "source_segments": [229, 230, 231, 232, 233, 241, 247, 251],
+          "source_basis": "明确要求生产部全面检查仓库、杜绝明火并保持安全通道畅通。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        },
+        {
+          "id": "A12_ext",
+          "source_candidate_id": "hr-7ac93d1850ed",
+          "must_include": [["市场部"], ["团建", "校服", "园服", "公服"], ["考察", "合作", "大订单", "大单"]],
+          "source_segments": [290, 291, 292, 295, 296, 298, 299, 306, 307],
+          "source_basis": "明确要求市场部实地考察并拓展团建、校服、园服等大订单客户。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        },
+        {
+          "id": "A13_ext",
+          "source_candidate_id": "hr-db9f91c8be02",
+          "must_include": [["设计部"], ["秀款"], ["儿童", "妇女", "女人", "孩子"]],
+          "source_segments": [308, 309, 310, 314, 316],
+          "source_basis": "从复合项 hr-db9f91c8be02 中拆分出的新增部分（排除已被 A6 覆盖的库存搭配）：准备下半年秀款并加强儿童与妇女时尚设计。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        }
+      ]
+    },
+    "taipei_agenda": {
+      "decisions": [],
+      "actions": [
+        {
+          "id": "A6_ext",
+          "source_candidate_id": "hr-43b13717bd93",
+          "must_include": [["统计", "数据", "數據"], ["缺失", "没有", "沒有"], ["研究"]],
+          "source_segments": [255, 256, 257],
+          "source_basis": "发言两次明确承诺回去研究台北市统计数据缺失的处理方式。",
+          "reviewed_by": "AI-Codex-A + llm-reviewer-b-gemini + transcript_check",
+          "human_verified": false
+        }
+      ]
+    }
+  }
+}

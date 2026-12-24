@@ -756,41 +756,89 @@ class DecisionGraphStore:
         return {"root_decision_id": decision_id, "project_id": project_id, "decisions": nodes, "relations": chain_rels}
 
     def stalled_actions(self, workspace_meta: Any, *, project_id: Optional[str] = None, min_meetings: int = 3) -> list[dict[str, Any]]:
-        """Find linked action groups spanning >= min_meetings chronological meetings without completion."""
+        """Find linked action groups stalled across >= min_meetings consecutive project meetings.
+
+        Evaluates continuity strictly within each project's chronological
+        meeting timeline. Non-consecutive appearances (e.g. meetings 1/3/5),
+        cross-project links, unrelated items, and completed chains do not alert.
+        Reads all matching actions without a 500-row cap.
+        """
         if min_meetings < 2:
             raise ValueError("min_meetings must be >= 2")
-        timeline = {m["meeting_id"]: m for m in self.list_timeline_meetings(project_id=project_id)}
-        if project_id and not timeline:
+        timeline_rows = self.list_timeline_meetings(project_id=project_id)
+        if not timeline_rows:
             return []
-        actions = workspace_meta.list_actions(limit=500)
-        by_group: dict[str, list[dict[str, Any]]] = {}
+
+        project_timelines: dict[str, list[dict[str, Any]]] = {}
+        meeting_to_pos: dict[str, dict[str, int]] = {}
+        meeting_to_row: dict[str, dict[str, Any]] = {}
+        for row in timeline_rows:
+            pid = row["project_id"]
+            idx = len(project_timelines.setdefault(pid, []))
+            project_timelines[pid].append(row)
+            meeting_to_pos.setdefault(pid, {})[row["meeting_id"]] = idx
+            meeting_to_row[row["meeting_id"]] = row
+
+        target_meetings = set(meeting_to_row)
+        if hasattr(workspace_meta, "iter_all_actions"):
+            actions = workspace_meta.iter_all_actions(meeting_ids=target_meetings)
+        else:
+            actions = workspace_meta.list_actions(limit=500)
+
+        # Group strictly by (project_id, group_id) so actions from different projects
+        # or unbound meetings never combine into a single streak.
+        by_project_group: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for item in actions:
             mid = item.get("meeting_id") or ""
-            if project_id and mid not in timeline:
+            tl_row = meeting_to_row.get(mid)
+            if not tl_row:
                 continue
+            pid = tl_row["project_id"]
             gid = item.get("group_id") or item["item_id"]
-            by_group.setdefault(gid, []).append(item)
+            by_project_group.setdefault((pid, gid), []).append(item)
+
+        def longest_consecutive(indices: list[int]) -> list[int]:
+            best: list[int] = []
+            current: list[int] = []
+            for idx in indices:
+                if current and idx == current[-1] + 1:
+                    current.append(idx)
+                else:
+                    current = [idx]
+                if len(current) >= len(best):
+                    best = list(current)
+            return best
+
         stalled = []
-        for gid, items in by_group.items():
+        for (pid, gid), items in by_project_group.items():
             if any(it.get("status") == "done" for it in items):
                 continue
-            distinct_meetings = sorted(
-                {it["meeting_id"] for it in items if it.get("meeting_id")},
-                key=lambda m: (timeline.get(m, {}).get("meeting_date", "9999-99-99"), m),
+            pos_map = meeting_to_pos[pid]
+            ordered_indices = sorted({pos_map[it["meeting_id"]] for it in items if it.get("meeting_id") in pos_map})
+            streak = longest_consecutive(ordered_indices)
+            if len(streak) < min_meetings:
+                continue
+            tl_list = project_timelines[pid]
+            streak_meetings = [tl_list[idx] for idx in streak]
+            streak_mids = {m["meeting_id"] for m in streak_meetings}
+            ordered_items = sorted(
+                items,
+                key=lambda it: (pos_map.get(it.get("meeting_id") or "", 0), it.get("created_at") or 0),
             )
-            if len(distinct_meetings) >= min_meetings:
-                stalled.append({
-                    "group_id": gid,
-                    "title": items[0]["title"],
-                    "owner": items[0].get("owner", ""),
-                    "meeting_count": len(distinct_meetings),
-                    "meetings": [
-                        {"meeting_id": m, "meeting_date": timeline.get(m, {}).get("meeting_date", "")}
-                        for m in distinct_meetings
-                    ],
-                    "items": items,
-                })
-        stalled.sort(key=lambda r: (-r["meeting_count"], r["group_id"]))
+            representative = next((it for it in ordered_items if it.get("meeting_id") in streak_mids), ordered_items[0])
+            stalled.append({
+                "project_id": pid,
+                "group_id": gid,
+                "title": representative["title"],
+                "owner": representative.get("owner", ""),
+                "meeting_count": len(streak_meetings),
+                "meetings": [
+                    {"meeting_id": m["meeting_id"], "meeting_date": m["meeting_date"]}
+                    for m in streak_meetings
+                ],
+                "items": ordered_items,
+            })
+        stalled.sort(key=lambda r: (-r["meeting_count"], r["project_id"], r["group_id"]))
         return stalled
 
     def propose_evolution_relations(
@@ -963,7 +1011,11 @@ class DecisionGraphStore:
             stalled = self.stalled_actions(workspace_meta, min_meetings=3)
             filtered = []
             for row in stalled:
-                if all(in_scope(m["meeting_id"]) for m in row["meetings"]):
+                if named_projects and row.get("project_id") not in named_projects:
+                    continue
+                if all(in_scope(m["meeting_id"]) for m in row["meetings"]) and all(
+                    in_scope(it.get("meeting_id") or "") for it in row["items"]
+                ):
                     filtered.append(row)
             if not filtered:
                 return None

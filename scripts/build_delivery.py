@@ -10,6 +10,11 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 RUNTIME_FILES = {
+    "deploy/observability/docker-compose.observability.yml",
+    "deploy/observability/prometheus.yml",
+    "deploy/observability/grafana-dashboard.json",
+    "deploy/observability/provisioning/datasources/prometheus.yml",
+    "deploy/observability/provisioning/dashboards/conferenceassistant.yml",
     ".env.example", "README.md", "legacy/README.md", "legacy/API_DOCUMENTATION.md", "legacy/DEPLOYMENT.md",
     "requirements-rag.txt", "requirements-rag-agent.txt", "requirements-rag-audio.txt",
     "requirements-rag-databases.txt", "requirements-rag-redis.txt", "requirements-rag-reranker.txt",
@@ -17,6 +22,8 @@ RUNTIME_FILES = {
     "scripts/prepare_reranker_model.py", "scripts/build_delivery.py", "docs/deployment_v2.md", "docs/processing_pipeline.md",
     "docs/milvus_mysql_retrieval.md", "docs/offline_reranker.md", "docs/p0_evaluation.md",
     "docs/p1_evaluation.md", "docs/p2_evaluation.md", "docs/p2_expanded_evaluation.md",
+    "docs/deployment_modes.md", "docs/benchmark_v3_evaluation.md", "docs/p2b_adaptive_rag_report.md",
+    "docs/p0_resolution_quality.md", "docs/p0_release_validation.md",
     "docs/assets/meeting-detail-demo.png", "docs/acceptance_checklist.md",
 }
 REQUIRED = RUNTIME_FILES | {

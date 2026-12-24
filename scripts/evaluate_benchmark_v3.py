@@ -76,6 +76,46 @@ def estimate_cost_cny(usage: dict[str, Any] | None, pricing: dict[str, float]) -
     return round(cost, 6)
 
 
+def load_manifest(path: Path) -> dict[str, Any]:
+    data = json.loads(path.read_text("utf-8"))
+    if data.get("schema_version") == "3.2-proposed-ai-revision":
+        if data["base_frozen_file"] != "eval_data/benchmark_v3.json":
+            raise ValueError("Expected frozen V3")
+        manifest = load_manifest(ROOT / data["base_frozen_file"])
+        specs = data["minutes_benchmark"]
+        if specs.keys() != manifest["minutes_benchmark"].keys():
+            raise ValueError("Changed meeting set")
+        for key, original in manifest["minutes_benchmark"].items():
+            spec = specs[key]
+            if spec["meeting_key"] != original["meeting_key"] or spec.get("decision_forbidden") != original.get("decision_forbidden"):
+                raise ValueError(f"Changed meeting or exclusions: {key}")
+            if not (original["actions"] or original["decisions"]) and spec != original:
+                raise ValueError(f"Changed control: {key}")
+        manifest.update(version=data["schema_version"], minutes_benchmark=specs)
+        return manifest
+    if data.get("schema_version") != "3.1-expanded-ai-draft":
+        return data
+    if data.get("base_frozen_file") != "eval_data/benchmark_v3.json":
+        raise ValueError("Expected the frozen V3 baseline")
+    manifest = json.loads((ROOT / data["base_frozen_file"]).read_text("utf-8"))
+    manifest["version"] = data["schema_version"]
+    for key, categories in data["added_references"].items():
+        spec = manifest["minutes_benchmark"][key]
+        if not (spec["actions"] or spec["decisions"]) or key in data["holdout_negative_controls"]:
+            raise ValueError(f"Cannot extend negative control {key}")
+        for category, rows in categories.items():
+            if category not in ("actions", "decisions"):
+                raise ValueError(category)
+            for row in rows:
+                if not row["source_segments"] or not row["must_include"] or any(
+                    ref["id"] == row["id"] or ref["must_include"] == row["must_include"]
+                    for ref in spec[category]
+                ):
+                    raise ValueError(f"Missing evidence or duplicate reference {key}/{row['id']}")
+                spec[category].append(row)
+    return manifest
+
+
 def check_item_match(text: str, groups: list[list[str]]) -> bool:
     cleaned = norm(text)
     return all(any(norm(term) in cleaned for term in group) for group in groups)
@@ -102,11 +142,14 @@ def reference_alignment(texts, annotations):
 
     for index in range(len(texts)):
         assign(index, set())
-    matched = len(matched_to)
-    precision = matched / len(texts) if texts else None
-    recall = matched / len(annotations) if annotations else None
-    f1 = 2 * matched / (len(texts) + len(annotations)) if texts or annotations else None
-    return {"matched": matched, "predicted": len(texts), "reference": len(annotations),
+    return alignment_metrics(len(matched_to), len(texts), len(annotations))
+
+
+def alignment_metrics(matched, predicted, reference):
+    precision = matched / predicted if predicted else None
+    recall = matched / reference if reference else None
+    f1 = 2 * matched / (predicted + reference) if predicted or reference else None
+    return {"matched": matched, "predicted": predicted, "reference": reference,
             "precision": round(precision, 4) if precision is not None else None,
             "recall": round(recall, 4) if recall is not None else None,
             "f1": round(f1, 4) if f1 is not None else None}
@@ -265,7 +308,11 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     load_dotenv(ROOT / ".env", override=False)
 
-    manifest = json.loads(args.manifest.read_text("utf-8"))
+    manifest = load_manifest(args.manifest)
+    if args.resume and (args.output / "report.json").is_file():
+        prior = json.loads((args.output / "report.json").read_text("utf-8"))
+        if prior.get("version") != manifest["version"]:
+            parser.error("Cannot resume with a different benchmark version")
     pricing = manifest["pricing_cny_per_million"]
     reuse = json.loads(args.reuse_setup.read_text("utf-8")) if args.reuse_setup else None
 
@@ -598,6 +645,15 @@ def main():
                 "total_requests": sum(v["usage"]["requests"] for v in min_rows.values()),
                 "estimated_cost_cny": round(sum(costs), 6) if all(c is not None for c in costs) else None,
             }
+            # Recompute per meeting so resumed legacy reports also have one-to-one scores.
+            scores = [score_minutes(row["minutes"], manifest["minutes_benchmark"][key])
+                      for key, row in min_rows.items()]
+            for field in ("decision_reference_alignment", "action_reference_alignment"):
+                summary["minutes"][field] = alignment_metrics(
+                    sum(score[field]["matched"] for score in scores),
+                    sum(score[field]["predicted"] for score in scores),
+                    sum(score[field]["reference"] for score in scores),
+                )
         report["summary"] = summary
         save()
         print("\n=== SUMMARY ===", flush=True)

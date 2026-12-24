@@ -1,0 +1,153 @@
+{
+  "schema_version": "3.2-proposed-ai-revision",
+  "base_frozen_file": "eval_data/benchmark_v3.json",
+  "prior_draft_file": "eval_data/benchmark_v3_1_expanded.json",
+  "do_not_replace_v3_baseline": true,
+  "same_corpus_not_holdout": true,
+  "annotation_status": {
+    "method": "ai_assisted_round4_transcript_audit",
+    "human_review_status": "pending_independent_double_blind_review",
+    "human_reviewers": 0,
+    "note": "基于同批冻结转写修订的诊断参考集提案（非独立留出集，人工复核 0 人）。原 V3、V3.1 与本版本必须分别计分并列展示，禁止用本版本分数替代原 V3 基线。"
+  },
+  "holdout_negative_controls": [
+    "aishell_fresh",
+    "aishell_bakery",
+    "aishell_daily",
+    "parl_disaster",
+    "parl_law",
+    "parl_cleanup",
+    "parl_subsidy",
+    "parl_security"
+  ],
+  "revision_log": {
+    "retained": [
+      "aishell_clothing: D1, D2, A1-A6, D3_ext, D4_ext, A7_ext-A13_ext（保留全部有原文依据项，收紧 A9_ext 避免把已试制误记为新增任务）",
+      "aishell_closing: D1, D2, A1-A7（保留全部原参考项；说明 A3+A4 若以单条复合待办提取时的覆盖计分差异）",
+      "taipei_agenda: A5（各局区准备及教育训练）, A6_ext（统计数据缺失研究）"
+    ],
+    "pending_verification": [
+      {
+        "meeting_key": "taipei_agenda",
+        "ref_id": "D5",
+        "category": "decisions",
+        "source_segments": [10, 11, 41, 43, 44],
+        "reason": "#41 明确说“建议”，#43-44 为“是不是就是让体育局持续依照去年策略办理”征询，#45 直接切议题；未听录音前无独立确认证据，移出正式决定计分至待证。"
+      },
+      {
+        "meeting_key": "taipei_agenda",
+        "ref_id": "A2",
+        "category": "actions",
+        "source_segments": [38, 39, 40, 41, 43, 44],
+        "reason": "与 D5 同源：#38-40 描述既有精进策略，#41、43-44 为征询语气，转写未录得体育局明确承接，移至待证。"
+      },
+      {
+        "meeting_key": "taipei_agenda",
+        "ref_id": "D6",
+        "category": "decisions",
+        "source_segments": [],
+        "reason": "双 ASR 解码无一致“通过/备查/同意”证据，禁止据参考稿补写表决结论，保留为待音频确认。"
+      },
+      {
+        "meeting_key": "taipei_agenda",
+        "ref_id": "D7",
+        "category": "decisions",
+        "source_segments": [],
+        "reason": "双 ASR 解码无一致“通过/备查/同意”证据，禁止据参考稿补写表决结论，保留为待音频确认。"
+      }
+    ],
+    "revised": [
+      {
+        "meeting_key": "taipei_agenda",
+        "ref_id": "A3",
+        "change": "区分改选时间（#14-15：112年6月30日后改选）与报告时间（#52-56：下次会议报告），要求报告动作和改选对象，不将疑似错词保务局当作别名。不强制要求无法从“毛宇大会”核实的“市政大会”名称。"
+      },
+      {
+        "meeting_key": "aishell_clothing",
+        "ref_id": "A9_ext",
+        "change": "依据 #158-160、168-171：已制作几件男装属既有进展，修订为仅考核“带相关人员查看/跟进男装调查”，不要求“新增试制”。"
+      },
+      {
+        "meeting_key": "aishell_closing",
+        "ref_id": "A3/A4",
+        "change": "记录复合项计分提示：当单条输出完整包含积极主动答疑（A3）与防止贴错标签（A4）时，一对一图仅能计命中 1 条，评测报告应同时列出原子覆盖与一对一计分。"
+      }
+    ]
+  },
+  "minutes_benchmark": {
+    "aishell_clothing": {
+      "meeting_key": "aishell_clothing",
+      "decisions": [
+        {"id": "D1", "must_include": [["走秀", "秀场"], ["频繁", "适量", "控制", "频率"], ["依赖", "完全", "不完全", "不只"]], "source_segments": [128, 129, 130, 131, 132]},
+        {"id": "D2", "must_include": [["安全", "责任"], ["责任到人", "责任人", "追责", "个人"]], "source_segments": [256, 258, 259, 260]},
+        {"id": "D3_ext", "must_include": [["不以降价", "不降价", "不靠降价", "不主打降价", "不是降价", "不打价格战", "不以价格"], ["视觉", "广告", "秀场"]], "source_segments": [89, 90, 91, 92, 118, 119]},
+        {"id": "D4_ext", "must_include": [["安全通道"], ["禁止", "不得", "严禁", "不能", "保持畅通", "畅通无阻"]], "source_segments": [248, 249, 250, 251]}
+      ],
+      "actions": [
+        {"id": "A1", "must_include": [["市场部"], ["调查", "问卷"], ["满意", "款式", "样式"]], "source_segments": [34, 35, 36, 69, 70, 71]},
+        {"id": "A2", "must_include": [["市场部"], ["商场"], ["加盟"], ["大订单", "大单"]], "source_segments": [130, 133, 134, 135, 136]},
+        {"id": "A3", "must_include": [["生产部"], ["奖惩", "奖罚", "合同", "规定"]], "source_segments": [322, 323]},
+        {"id": "A4", "must_include": [["市场部"], ["文档", "文件", "安排", "方案"], ["主管", "主持人", "发送", "提交"]], "source_segments": [323, 324, 325]},
+        {"id": "A5", "must_include": [["设计部"], ["文档", "文件", "安排", "方案"], ["主管", "主持人", "发送", "提交"]], "source_segments": [324, 325]},
+        {"id": "A6", "must_include": [["设计部"], ["库存"], ["搭配", "套装", "方案"]], "source_segments": [55, 56, 57, 58, 59]},
+        {"id": "A7_ext", "must_include": [["市场部"], ["线下", "门店"], ["沟通", "秀场"]], "source_segments": [93, 94]},
+        {"id": "A8_ext", "must_include": [["设计部"], ["配合"], ["穿搭", "搭配", "秀场"]], "source_segments": [93, 94, 95]},
+        {"id": "A9_ext", "must_include": [["设计部"], ["男装"], ["查看", "展示", "调研", "调查"]], "source_segments": [158, 159, 160, 168, 169, 170, 171]},
+        {"id": "A10_ext", "must_include": [["市场部"], ["综艺"], ["合作", "样衣"]], "source_segments": [187, 188, 191, 192, 193]},
+        {"id": "A11_ext", "must_include": [["生产部"], ["仓库"], ["检查", "火灾", "明火", "安全通道"]], "source_segments": [229, 230, 231, 232, 233, 241, 247, 251]},
+        {"id": "A12_ext", "must_include": [["市场部"], ["团建", "校服", "园服", "公服"], ["考察", "合作", "大订单", "大单"]], "source_segments": [290, 291, 292, 295, 296, 298, 299, 306, 307]},
+        {"id": "A13_ext", "must_include": [["设计部"], ["秀款"], ["儿童", "妇女", "女人", "孩子"]], "source_segments": [308, 309, 310, 314, 316]}
+      ],
+      "decision_forbidden": [["刺绣"]]
+    },
+    "aishell_closing": {
+      "meeting_key": "aishell_closing",
+      "decisions": [
+        {"id": "D1", "must_include": [["特价"], ["门口"], ["醒目", "空地", "零售台"]], "source_segments": [56, 57, 58, 59, 60, 61, 62, 63]},
+        {"id": "D2", "must_include": [["销售", "业绩"], ["季度"], ["提升", "平衡", "维持"]], "source_segments": [82, 83, 84, 85]}
+      ],
+      "actions": [
+        {"id": "A1", "must_include": [["方案", "新项目"], ["合作"]], "source_segments": [51, 52, 53, 54, 55]},
+        {"id": "A2", "must_include": [["特价"], ["门口", "醒目", "空地", "摆放"]], "source_segments": [56, 57, 58, 59, 60, 61, 62, 63, 64]},
+        {"id": "A3", "must_include": [["客户", "顾客"], ["积极", "主动", "回答"]], "source_segments": [65, 66, 67]},
+        {"id": "A4", "must_include": [["标签"], ["错", "纠纷"]], "source_segments": [68, 69, 70]},
+        {"id": "A5", "must_include": [["培训"], ["安全"]], "source_segments": [71, 72, 73, 74]},
+        {"id": "A6", "must_include": [["推车", "拉车"], ["规划区", "指定", "归位", "送回"]], "source_segments": [77, 78, 79, 80]},
+        {"id": "A7", "must_include": [["问题", "难题"], ["汇报", "报告", "解释"]], "source_segments": [86, 87, 88, 89]}
+      ],
+      "decision_forbidden": [["试吃"]]
+    },
+    "taipei_agenda": {
+      "meeting_key": "taipei_agenda",
+      "decisions": [],
+      "actions": [
+        {"id": "A3", "must_include": [["法务局"], ["国家赔偿", "国赔"], ["报告"], ["改选", "遴选"], ["下次", "后续"]], "source_segments": [13, 14, 15, 52, 53, 54, 55, 56]},
+        {"id": "A4", "must_include": [["妇女地位", "联合国", "CSW", "成果"], ["分工小组", "小组", "建议", "提交"]], "source_segments": [], "note": "冻结任务 c270dda3 缺 59:42-59:53 恢复段（新长会任务 8e6894be 已补回）。"},
+        {"id": "A5", "must_include": [["骚扰", "跟踪", "数位", "法规", "修法"], ["准备", "落实", "训练"]], "source_segments": [578, 581, 582, 583, 587, 588, 601, 602, 603, 604, 605]},
+        {"id": "A6_ext", "must_include": [["统计", "数据", "數據"], ["缺失", "没有", "沒有"], ["研究"]], "source_segments": [255, 256, 257]}
+      ],
+      "decision_forbidden": []
+    },
+    "aishell_fresh": {
+      "meeting_key": "aishell_fresh",
+      "decisions": [],
+      "actions": [],
+      "max_decisions": 1,
+      "note": "部门方案分享与既有陈列标准说明，无正式投票表决；检查不虚构表决决定"
+    },
+    "aishell_bakery": {
+      "meeting_key": "aishell_bakery",
+      "decisions": [],
+      "actions": [],
+      "max_decisions": 0,
+      "note": "蛋糕店负责人的促销与装修方案分享，无正式决定；检查不误判为决定"
+    },
+    "aishell_daily": {
+      "meeting_key": "aishell_daily",
+      "decisions": [],
+      "actions": [],
+      "max_decisions": 0,
+      "note": "日化区负责人的体验与满赠方案分享，无正式决定；检查不误判为决定"
+    }
+  }
+}

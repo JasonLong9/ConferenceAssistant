@@ -1,0 +1,185 @@
+{
+  "schema_version": "1.0",
+  "description": "跨会议连续性评测。区分公开纪要整理的连续案例、单场录音、负对照片段及合成边界用例。人工复核进度见 annotation_status。",
+  "annotation_status": {
+    "human_review_status": "pending_independent_double_blind_review",
+    "reviewer_count": 0,
+    "disagreements": [],
+    "note": "本清单中合成连续性边界样本由开发者预冻结，真实公开会议来源引用现有基准清单；均尚待独立双人人工语义复核。"
+  },
+  "public_sources": [
+    {
+      "id": "taipei_gec_2023_05_08",
+      "url": "https://gec.gov.taipei/",
+      "kind": "real_public_single_meeting",
+      "note": "台北市性别平等委员会第14届第1次会议 2023-05-08，用于跨议题交办及表决负对照与漏转审查。"
+    },
+    {
+      "id": "aishell4_clothing_20200807",
+      "url": "https://www.aishelltech.com/aishell_4",
+      "kind": "real_public_single_meeting",
+      "note": "AISHELL-4 train_S/20200807_S_R001S04C01（37:13），人工逐字稿仅用于评测。"
+    },
+    {
+      "id": "openformosa_parliament_controls",
+      "url": "https://huggingface.co/datasets/OpenFormosa/parliament",
+      "kind": "real_public_negative_controls",
+      "note": "五组公开议会片段，核查历史决定、质询及未形成决议的片段不误提为当前决定或待办。"
+    }
+  ],
+  "continuity_cases": [
+    {
+      "id": "TAIPEI_GEC_14_POOL",
+      "kind": "public_minutes_derived",
+      "label": "positive",
+      "description": "臺北市性別平等委員會健康、環境與科技組第14屆第2至4次分組會議，均见报告案2体育局共融泳池议题。按续列管映射为进行中，关联由评测预设，仅评估已关联事项连续性。前两场未达到三场阈值。",
+      "projects": ["GEC14"],
+      "timeline": [
+        {"project_id": "GEC14", "meeting_id": "gec14-2", "meeting_date": "2023-09-08", "sequence_no": 2, "basis": "续列管，下次说明进度", "url": "https://www-ws.gov.taipei/Download.ashx?icon=..pdf&n=5YGl5bq355Kw5aKD6IiH56eR5oqA57WEMTQtMuacg%2BitsOe0gOmMhCgxMTIuMTAuMDYpLnBkZg%3D%3D&u=LzAwMS9VcGxvYWQvNTU1L3JlbGZpbGUvMjM1NzUvMTI5ODY0LzYzMWNmNmM1LWI4NDEtNGZhNi1iZmE3LWQ5ZjIzMzBjNTI2OS5wZGY%3D#page=1"},
+        {"project_id": "GEC14", "meeting_id": "gec14-3", "meeting_date": "2023-11-27", "sequence_no": 3, "basis": "泳池议题末尾要求续列管", "url": "https://www-ws.gov.taipei/Download.ashx?icon=..pdf&n=5YGl5bq355Kw5aKD6IiH56eR5oqA57WEMTQtM%2Bacg%2BitsOe0gOmMhCgxMTIuMTEuMjcpLnBkZg%3D%3D&u=LzAwMS9VcGxvYWQvNTU1L3JlbGZpbGUvMjM1NzUvMTI5ODY0L2ZjZmIxZjZlLTcxNzEtNGM0Zi1iYjkwLTM4YTY4OWQwYmVkMS5wZGY%3D#page=1"},
+        {"project_id": "GEC14", "meeting_id": "gec14-4", "meeting_date": "2024-03-19", "sequence_no": 4, "basis": "收集使用者反馈并继续列管", "url": "https://www-ws.gov.taipei/Download.ashx?icon=..pdf&n=5YGl5bq355Kw5aKD6IiH56eR5oqA57WEMTQtNOacg%2BitsOe0gOmMhCgxMTMuMDMuMTkpLnBkZg%3D%3D&u=LzAwMS9VcGxvYWQvNTU1L3JlbGZpbGUvMjM1NzUvMTI5ODY0L2RlNTM3MDNjLTYzZDQtNGY0Ny1hNzdjLTI4ODE4YWRkNWIwNi5wZGY%3D#page=1"}
+      ],
+      "actions": [
+        {"key": "pool2", "meeting_id": "gec14-2", "title": "共融公共游泳池措施跟进", "owner": "体育局", "status": "in_progress"},
+        {"key": "pool3", "meeting_id": "gec14-3", "title": "共融公共游泳池措施跟进", "owner": "体育局", "status": "in_progress", "link_to": "pool2"},
+        {"key": "pool4", "meeting_id": "gec14-4", "title": "共融公共游泳池措施跟进", "owner": "体育局", "status": "in_progress", "link_to": "pool3"}
+      ],
+      "expected_stalled_titles": ["共融公共游泳池措施跟进"],
+      "expected_streak_meetings": {"共融公共游泳池措施跟进": ["gec14-2", "gec14-3", "gec14-4"]}
+    },
+    {
+      "id": "POS_CONSEC_3",
+      "kind": "synthetic_boundary_fixture",
+      "label": "positive",
+      "description": "同一项目连续 3 场会议（1/2/3）未完成关联待办必须告警",
+      "projects": ["P1"],
+      "timeline": [
+        {"project_id": "P1", "meeting_id": "m1", "meeting_date": "2026-05-01", "sequence_no": 1},
+        {"project_id": "P1", "meeting_id": "m2", "meeting_date": "2026-05-08", "sequence_no": 2},
+        {"project_id": "P1", "meeting_id": "m3", "meeting_date": "2026-05-15", "sequence_no": 3}
+      ],
+      "actions": [
+        {"key": "a1", "meeting_id": "m1", "title": "机房接地复测", "owner": "工程部", "status": "pending"},
+        {"key": "a2", "meeting_id": "m2", "title": "机房接地复测", "owner": "工程部", "status": "in_progress", "link_to": "a1"},
+        {"key": "a3", "meeting_id": "m3", "title": "机房接地复测", "owner": "工程部", "status": "in_progress", "link_to": "a2"}
+      ],
+      "expected_stalled_titles": ["机房接地复测"],
+      "expected_streak_meetings": {"机房接地复测": ["m1", "m2", "m3"]}
+    },
+    {
+      "id": "POS_PARTIAL_STREAK_1235",
+      "kind": "synthetic_boundary_fixture",
+      "label": "positive",
+      "description": "5 场时间线中第 1/2/3/5 场未完成，只应按最长连续 3 场 [m1,m2,m3] 告警",
+      "projects": ["P1"],
+      "timeline": [
+        {"project_id": "P1", "meeting_id": "m1", "meeting_date": "2026-05-01", "sequence_no": 1},
+        {"project_id": "P1", "meeting_id": "m2", "meeting_date": "2026-05-08", "sequence_no": 2},
+        {"project_id": "P1", "meeting_id": "m3", "meeting_date": "2026-05-15", "sequence_no": 3},
+        {"project_id": "P1", "meeting_id": "m4", "meeting_date": "2026-05-22", "sequence_no": 4},
+        {"project_id": "P1", "meeting_id": "m5", "meeting_date": "2026-05-29", "sequence_no": 5}
+      ],
+      "actions": [
+        {"key": "a1", "meeting_id": "m1", "title": "UPS电池更换", "owner": "运维组", "status": "pending"},
+        {"key": "a2", "meeting_id": "m2", "title": "UPS电池更换", "owner": "运维组", "status": "in_progress", "link_to": "a1"},
+        {"key": "a3", "meeting_id": "m3", "title": "UPS电池更换", "owner": "运维组", "status": "pending", "link_to": "a2"},
+        {"key": "a5", "meeting_id": "m5", "title": "UPS电池更换", "owner": "运维组", "status": "pending", "link_to": "a3"}
+      ],
+      "expected_stalled_titles": ["UPS电池更换"],
+      "expected_streak_meetings": {"UPS电池更换": ["m1", "m2", "m3"]}
+    },
+    {
+      "id": "NEG_NONCONSEC_135",
+      "kind": "synthetic_boundary_fixture",
+      "label": "negative",
+      "description": "隔场出现的非连续会议（1/3/5）不得误报为连续滞留 3 场",
+      "projects": ["P1"],
+      "timeline": [
+        {"project_id": "P1", "meeting_id": "m1", "meeting_date": "2026-05-01", "sequence_no": 1},
+        {"project_id": "P1", "meeting_id": "m2", "meeting_date": "2026-05-08", "sequence_no": 2},
+        {"project_id": "P1", "meeting_id": "m3", "meeting_date": "2026-05-15", "sequence_no": 3},
+        {"project_id": "P1", "meeting_id": "m4", "meeting_date": "2026-05-22", "sequence_no": 4},
+        {"project_id": "P1", "meeting_id": "m5", "meeting_date": "2026-05-29", "sequence_no": 5}
+      ],
+      "actions": [
+        {"key": "a1", "meeting_id": "m1", "title": "非连续抽查", "owner": "质检部", "status": "pending"},
+        {"key": "a3", "meeting_id": "m3", "title": "非连续抽查", "owner": "质检部", "status": "pending", "link_to": "a1"},
+        {"key": "a5", "meeting_id": "m5", "title": "非连续抽查", "owner": "质检部", "status": "pending", "link_to": "a3"}
+      ],
+      "expected_stalled_titles": []
+    },
+    {
+      "id": "NEG_NONCONSEC_124",
+      "kind": "synthetic_boundary_fixture",
+      "label": "negative",
+      "description": "第 1/2/4 场未完成（中断于第 3 场）不得误报为连续滞留 3 场",
+      "projects": ["P1"],
+      "timeline": [
+        {"project_id": "P1", "meeting_id": "m1", "meeting_date": "2026-05-01", "sequence_no": 1},
+        {"project_id": "P1", "meeting_id": "m2", "meeting_date": "2026-05-08", "sequence_no": 2},
+        {"project_id": "P1", "meeting_id": "m3", "meeting_date": "2026-05-15", "sequence_no": 3},
+        {"project_id": "P1", "meeting_id": "m4", "meeting_date": "2026-05-22", "sequence_no": 4}
+      ],
+      "actions": [
+        {"key": "a1", "meeting_id": "m1", "title": "中断事项", "owner": "研发部", "status": "pending"},
+        {"key": "a2", "meeting_id": "m2", "title": "中断事项", "owner": "研发部", "status": "pending", "link_to": "a1"},
+        {"key": "a4", "meeting_id": "m4", "title": "中断事项", "owner": "研发部", "status": "pending", "link_to": "a2"}
+      ],
+      "expected_stalled_titles": []
+    },
+    {
+      "id": "NEG_CROSS_PROJECT",
+      "kind": "synthetic_boundary_fixture",
+      "label": "negative",
+      "description": "跨越两个不同项目的关联待办不得合并计入同一连续滞留链",
+      "projects": ["P1", "P2"],
+      "timeline": [
+        {"project_id": "P1", "meeting_id": "p1_m1", "meeting_date": "2026-05-01", "sequence_no": 1},
+        {"project_id": "P1", "meeting_id": "p1_m2", "meeting_date": "2026-05-08", "sequence_no": 2},
+        {"project_id": "P2", "meeting_id": "p2_m1", "meeting_date": "2026-05-15", "sequence_no": 1}
+      ],
+      "actions": [
+        {"key": "a1", "meeting_id": "p1_m1", "title": "跨项目事项", "owner": "采购部", "status": "pending"},
+        {"key": "a2", "meeting_id": "p1_m2", "title": "跨项目事项", "owner": "采购部", "status": "pending", "link_to": "a1"},
+        {"key": "b1", "meeting_id": "p2_m1", "title": "跨项目事项", "owner": "采购部", "status": "pending", "link_to": "a2"}
+      ],
+      "expected_stalled_titles": []
+    },
+    {
+      "id": "NEG_DONE_IN_CHAIN",
+      "kind": "synthetic_boundary_fixture",
+      "label": "negative",
+      "description": "连续 3 场内已标记完成的待办链不得再告警",
+      "projects": ["P1"],
+      "timeline": [
+        {"project_id": "P1", "meeting_id": "m1", "meeting_date": "2026-05-01", "sequence_no": 1},
+        {"project_id": "P1", "meeting_id": "m2", "meeting_date": "2026-05-08", "sequence_no": 2},
+        {"project_id": "P1", "meeting_id": "m3", "meeting_date": "2026-05-15", "sequence_no": 3}
+      ],
+      "actions": [
+        {"key": "a1", "meeting_id": "m1", "title": "已完成方案", "owner": "设计部", "status": "pending"},
+        {"key": "a2", "meeting_id": "m2", "title": "已完成方案", "owner": "设计部", "status": "in_progress", "link_to": "a1"},
+        {"key": "a3", "meeting_id": "m3", "title": "已完成方案", "owner": "设计部", "status": "done", "link_to": "a2"}
+      ],
+      "expected_stalled_titles": []
+    },
+    {
+      "id": "NEG_UNRELATED_ACTIONS",
+      "kind": "synthetic_boundary_fixture",
+      "label": "negative",
+      "description": "连续 3 场会议各自出现的无关未关联待办不得误报",
+      "projects": ["P1"],
+      "timeline": [
+        {"project_id": "P1", "meeting_id": "m1", "meeting_date": "2026-05-01", "sequence_no": 1},
+        {"project_id": "P1", "meeting_id": "m2", "meeting_date": "2026-05-08", "sequence_no": 2},
+        {"project_id": "P1", "meeting_id": "m3", "meeting_date": "2026-05-15", "sequence_no": 3}
+      ],
+      "actions": [
+        {"key": "a1", "meeting_id": "m1", "title": "独立事项A", "owner": "部门A", "status": "pending"},
+        {"key": "a2", "meeting_id": "m2", "title": "独立事项B", "owner": "部门B", "status": "pending"},
+        {"key": "a3", "meeting_id": "m3", "title": "独立事项C", "owner": "部门C", "status": "pending"}
+      ],
+      "expected_stalled_titles": []
+    }
+  ]
+}

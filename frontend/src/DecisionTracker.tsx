@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Empty, Input, Modal, Popconfirm, Select, Space, Tag, Timeline, Typography, message } from "antd";
 import { BranchesOutlined, ImportOutlined, LinkOutlined, PlusOutlined, ReloadOutlined, ThunderboltOutlined, WarningOutlined } from "@ant-design/icons";
-import type { AudioLocation, Workspace } from "./useWorkspace";
+import type { AudioLocation, Meeting, Workspace } from "./useWorkspace";
 
 type Project = {
   project_id: string;
@@ -83,6 +83,13 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
   const [importMeetingId, setImportMeetingId] = useState("");
   const [importDate, setImportDate] = useState("");
   const [importing, setImporting] = useState(false);
+  const [importSearch, setImportSearch] = useState("");
+  const [importMeetings, setImportMeetings] = useState<Meeting[]>([]);
+  const [importKnownMeetings, setImportKnownMeetings] = useState<Record<string, Meeting>>({});
+  const [importNextCursor, setImportNextCursor] = useState<string | null>(null);
+  const [importLoading, setImportLoading] = useState(false);
+  const [importError, setImportError] = useState("");
+  const importReqRef = useRef<AbortController | null>(null);
   const [relOpen, setRelOpen] = useState(false);
   const [relFrom, setRelFrom] = useState("");
   const [relType, setRelType] = useState("supersedes");
@@ -201,13 +208,66 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
     if (tlData) await openTimeline(tlData.root_decision_id);
   }
 
+  const loadImportMeetings = useCallback(async (cursor?: string, query = importSearch) => {
+    if (!w.access || w.scoped) return;
+    importReqRef.current?.abort();
+    const controller = new AbortController();
+    importReqRef.current = controller;
+    const params = new URLSearchParams({ limit: "50" });
+    if (cursor) params.set("cursor", cursor);
+    if (query.trim()) params.set("q", query.trim());
+    setImportLoading(true);
+    setImportError("");
+    try {
+      const r = await w.request(`/api/agent/meetings/page?${params}`, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (!r.ok) {
+        setImportError(r.status === 403 ? "当前账号无权浏览会议列表" : "加载会议列表失败，请重试");
+        if (!cursor) {
+          setImportMeetings([]);
+          setImportNextCursor(null);
+        }
+        return;
+      }
+      const data = await r.json();
+      if (controller.signal.aborted) return;
+      const rows: Meeting[] = Array.isArray(data.meetings) ? data.meetings : [];
+      setImportMeetings((prev) => {
+        if (!cursor) return rows;
+        const seen = new Set(prev.map((m) => m.meeting_id));
+        return [...prev, ...rows.filter((m) => !seen.has(m.meeting_id))];
+      });
+      setImportKnownMeetings((prev) => {
+        const next = { ...prev };
+        for (const row of rows) next[row.meeting_id] = row;
+        return next;
+      });
+      setImportNextCursor(typeof data.next_cursor === "string" ? data.next_cursor : null);
+    } catch (err) {
+      if (!controller.signal.aborted && (err as Error)?.name !== "AbortError") {
+        setImportError("无法连接服务加载会议列表，请重试");
+      }
+    } finally {
+      if (importReqRef.current === controller) setImportLoading(false);
+    }
+  }, [w.access, w.scoped, w.request, importSearch]);
+
+  useEffect(() => {
+    if (!importOpen || !w.access || w.scoped) return;
+    const timer = window.setTimeout(() => void loadImportMeetings(undefined, importSearch), importSearch ? 220 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      importReqRef.current?.abort();
+    };
+  }, [importOpen, importSearch, w.access, w.scoped, loadImportMeetings]);
+
   async function importFromMeeting() {
     if (!projectId || !importMeetingId || importing) return;
     setImporting(true);
     try {
       const tr = await w.request(`/api/process/tasks?meeting_id=${encodeURIComponent(importMeetingId)}&status=succeeded&limit=1`);
       if (!tr.ok) {
-        void message.error("无法读取会议处理版本");
+        void message.error(tr.status === 403 ? "无权读取该会议的处理版本" : "无法读取会议处理版本");
         return;
       }
       const td = await tr.json();
@@ -222,16 +282,29 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
         body: JSON.stringify({ project_id: projectId, meeting_date: importDate.trim() }),
       });
       if (!r.ok) {
-        void message.error("导入失败，请检查日期格式（YYYY-MM-DD）");
+        const result = await r.json().catch(() => ({}));
+        const detail = typeof result.detail === "string" && /[\u4e00-\u9fff]/.test(result.detail) ? result.detail : "";
+        void message.error(detail || (r.status === 403 ? "无权导入该会议决定" : "导入失败，请检查日期格式（YYYY-MM-DD）"));
         return;
       }
       const data = await r.json();
-      void message.success(`新增 ${(data.added || []).length} 条决定，跳过 ${data.skipped || 0} 条重复`);
+      const addedCount = (data.added || []).length;
+      const skippedCount = data.skipped || 0;
+      if (addedCount === 0 && skippedCount > 0) {
+        void message.info(`没有新增决定，已跳过 ${skippedCount} 条重复记录`);
+      } else if (addedCount === 0) {
+        void message.info("该会议纪要中暂无可导入的决定");
+      } else {
+        void message.success(`新增 ${addedCount} 条决定，跳过 ${skippedCount} 条重复`);
+      }
       setImportOpen(false);
       setImportMeetingId("");
       setImportDate("");
+      setImportSearch("");
       await loadBoard(projectId);
       await loadProjects();
+    } catch {
+      void message.error("网络异常，导入决定失败，请重试");
     } finally {
       setImporting(false);
     }
@@ -271,6 +344,14 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
 
   const active = decisions.filter((d) => d.status === "active");
   const others = decisions.filter((d) => d.status !== "active");
+  const importOptions = (() => {
+    const map = new Map<string, Meeting>();
+    for (const row of importMeetings) map.set(row.meeting_id, row);
+    return [...map.values()].map((m) => ({
+      value: m.meeting_id,
+      label: m.meeting_name || m.meeting_id,
+    }));
+  })();
 
   return (
     <div style={{ padding: "16px 0", display: "flex", flexDirection: "column", gap: 16 }}>
@@ -386,17 +467,74 @@ export function DecisionTracker({ w, view }: { w: Workspace; view: (id: string, 
         </Space>
       </Modal>
 
-      <Modal title="从会议纪要导入决定" open={importOpen} onCancel={() => setImportOpen(false)} onOk={() => void importFromMeeting()} confirmLoading={importing} okText="导入" cancelText="取消">
+      <Modal
+        title="从会议纪要导入决定"
+        open={importOpen}
+        onCancel={() => {
+          importReqRef.current?.abort();
+          setImportOpen(false);
+          setImportMeetingId("");
+          setImportDate("");
+          setImportSearch("");
+          setImportError("");
+        }}
+        onOk={() => void importFromMeeting()}
+        okButtonProps={{ disabled: !importMeetingId || Boolean(importError && !importOptions.length) }}
+        confirmLoading={importing}
+        okText="导入"
+        cancelText="取消"
+      >
         <Space direction="vertical" style={{ width: "100%" }}>
+          {importError && (
+            <Alert
+              type="error"
+              showIcon
+              message={importError}
+              action={<Button size="small" onClick={() => void loadImportMeetings(undefined, importSearch)}>重试</Button>}
+            />
+          )}
           <Select
             showSearch
-            optionFilterProp="label"
-            placeholder="选择已完成处理的会议"
+            filterOption={false}
+            searchValue={importSearch}
+            onSearch={(query) => {
+              importReqRef.current?.abort();
+              setImportMeetings([]);
+              setImportNextCursor(null);
+              setImportError("");
+              setImportSearch(query);
+            }}
+            loading={importLoading}
+            placeholder="输入关键词搜索或选择已完成处理的会议"
             style={{ width: "100%" }}
             value={importMeetingId || undefined}
-            onChange={(v) => setImportMeetingId(v)}
-            options={w.allMeetings.map((m) => ({ value: m.meeting_id, label: m.meeting_name || m.meeting_id }))}
+            labelRender={({ value, label }) => label || importKnownMeetings[String(value)]?.meeting_name}
+            onChange={(v) => {
+              setImportMeetingId(v || "");
+              setImportSearch("");
+            }}
+            notFoundContent={importLoading ? "正在加载会议…" : importError ? "加载失败" : "未找到匹配的会议"}
+            options={importOptions}
+            popupRender={(menu) => (
+              <>
+                {menu}
+                {importNextCursor && (
+                  <Button
+                    type="text"
+                    block
+                    loading={importLoading}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => void loadImportMeetings(importNextCursor, importSearch)}
+                  >
+                    加载更多会议
+                  </Button>
+                )}
+              </>
+            )}
           />
+          <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+            已加载 {importMeetings.length} 场会议{importNextCursor ? "（可继续搜索或加载更多）" : ""}
+          </Typography.Text>
           <Input placeholder="业务会议日期（YYYY-MM-DD，可选）" value={importDate} onChange={(e) => setImportDate(e.target.value)} />
         </Space>
       </Modal>

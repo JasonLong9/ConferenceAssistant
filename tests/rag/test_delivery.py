@@ -15,7 +15,8 @@ class DeliveryTests(unittest.TestCase):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text("fixture", encoding="utf-8")
-            tracked = "\0".join(REQUIRED | {".env", ".tmp/private.wav", "meeting_rag/cache.sqlite3"}).encode("utf-8")
+            tracked_files = {name for name in REQUIRED if not name.startswith("deploy/observability/")}
+            tracked = "\0".join(tracked_files | {".env", ".tmp/private.wav", "meeting_rag/cache.sqlite3"}).encode("utf-8")
             with patch("scripts.build_delivery.subprocess.check_output", return_value=tracked):
                 archive = build_bundle(root, root / "delivery", "sample")
             manifest = verify_bundle(archive)
@@ -30,9 +31,15 @@ class DeliveryTests(unittest.TestCase):
                 verify_bundle(archive)
 
     def test_unsafe_or_private_paths_are_not_runtime_members(self):
-        for name in ("../../.env.example", "frontend/dist/.env", "deploy/.credentials.yaml",
+        for name in ("../../.env.example", "frontend/dist/.env", "deploy/.credentials.yaml", "deploy/observability/private.json",
                      "meeting_rag/cache.sqlite3", "frontend/dist/audio.wav", "C:/secrets.py"):
             self.assertFalse(permitted(name), name)
+        for name in (
+            "deploy/observability/grafana-dashboard.json",
+            "deploy/observability/provisioning/datasources/prometheus.yml",
+            "deploy/observability/provisioning/dashboards/conferenceassistant.yml",
+        ):
+            self.assertTrue(permitted(name), name)
 
 
 if __name__ == "__main__":

@@ -434,3 +434,419 @@ class MinutesTests(unittest.TestCase):
         res = api.get(url, headers={"Authorization": "Bearer full", "Range": "bytes=0-3"})
         self.assertEqual(res.status_code, 206)
         self.assertEqual(res.content, b"fake")
+
+    def test_shared_segments_with_distinct_action_constraints(self):
+        from meeting_rag.minutes import _dedupe_actions
+
+        for pair in (("周一", "周五"), ("100万元", "200万元"), ("无需", "需要"), ("甲方", "乙方"),
+                     ("112年6月底", "113年6月底"), ("6月底", "7月底"),
+                     ("保留3年，6月", "保留，6月"), ("2025年和2026年6月", "6月")):
+            with self.subTest(pair=pair):
+                rows = [{"text": f"市场部{term}提交项目验收报告", "segments": [1]} for term in pair]
+                self.assertCountEqual(_dedupe_actions(rows), rows)
+        # Same month/day where only the fuller wording includes the year should merge safely.
+        merged_year = _dedupe_actions([
+            {"text": "法务局于112年6月底下次市政大会报告国家赔偿事件处理委员会改选结果", "segments": [52, 53, 55, 56]},
+            {"text": "法务局于6月底下次市政大会报告国家赔偿事件处理委员会改选结果", "segments": [13, 52, 53, 55, 56]},
+        ])
+        self.assertEqual(len(merged_year), 1)
+        self.assertIn("112年6月底", merged_year[0]["text"])
+        self.assertEqual(merged_year[0]["segments"], [13, 52, 53, 55, 56])
+
+    def test_uncertain_proposal_is_not_a_decision(self):
+        from meeting_rag.minutes import _final_resolution_categories
+
+        row = {"text": "委员会正在转型中，建议比较有可能调整", "segments": [3]}
+        sections = {"要点": [], "决定": [row], "待办": []}
+        _final_resolution_categories(sections)
+        self.assertEqual(sections, {"要点": [row], "决定": [], "待办": []})
+
+    def test_owner_parsing_dedupe_and_category_cleanup(self):
+        from meeting_rag.minutes import _dedupe_actions, _final_resolution_categories, _leading_owners
+
+        self.assertEqual(_leading_owners("马上组织一次大培训，提升下属员工安全意识"), [])
+        self.assertEqual(_leading_owners("国家赔偿事件处理委员会于6月底改选后进行报告"), ["国家赔偿事件处理委员会"])
+        self.assertEqual(_leading_owners("下次会议请法务局报告国家赔偿事件处理委员会改选结果是否符合性别比例"), ["法务局"])
+        # Collective wrap-up phrases stay unowned so the generic wrap-up rule keeps working.
+        self.assertEqual(_leading_owners("散会后各部门整理相关材料并开展员工培训"), [])
+
+        deduped = _dedupe_actions([
+            {"text": "各相关部门立即组织普通安全培训，提升下边员工安全意识", "segments": [71, 72, 73, 74]},
+            {"text": "马上组织一次大培训，提升下属员工安全意识", "segments": [71, 73, 74]},
+            {"text": "各部门开展全员安全培训，提升员工安全意识。", "segments": [72, 74]},
+            {"text": "市场部拟定后期安排文档，发送给主持人。", "segments": [324, 325]},
+            {"text": "设计部拟定后期安排文档，发送给主持人。", "segments": [324, 325]},
+            {"text": "法务局禁止向第三方披露客户名单。", "segments": [10, 11]},
+            {"text": "法务局向第三方披露客户名单。", "segments": [10, 11]},
+        ])
+        texts = [item["text"] for item in deduped]
+        self.assertEqual(len([t for t in texts if "安全培训" in t or "大培训" in t]), 1)
+        self.assertIn("市场部拟定后期安排文档，发送给主持人。", texts)
+        self.assertIn("设计部拟定后期安排文档，发送给主持人。", texts)
+        self.assertEqual(len([t for t in texts if "披露客户名单" in t]), 2)
+
+        sections = {
+            "要点": [],
+            "决定": [
+                {"text": "市场部需实地考察客户需求并挖掘合作机会。", "segments": [290, 291]},
+                {"text": "马上搞一次大培训，提升下属员工安全意识", "segments": [71, 73, 74]},
+                {"text": "安全问责制度：出问题追究到人，一追到底", "segments": [256, 258, 260]},
+                {"text": "正式决定预算上限调整为128万元。", "segments": [5, 6]},
+            ],
+            "待办": [
+                {"text": "马上组织一次大培训，提升下属员工安全意识", "segments": [71, 73, 74]},
+            ],
+        }
+        _final_resolution_categories(sections)
+        d_texts = [item["text"] for item in sections["决定"]]
+        a_texts = [item["text"] for item in sections["待办"]]
+        self.assertEqual(d_texts, [
+            "安全问责制度：出问题追究到人，一追到底",
+            "正式决定预算上限调整为128万元。",
+        ])
+        self.assertIn("市场部需实地考察客户需求并挖掘合作机会。", a_texts)
+        self.assertEqual(a_texts.count("马上组织一次大培训，提升下属员工安全意识"), 1)
+        self.assertNotIn("马上搞一次大培训，提升下属员工安全意识", a_texts)
+
+    def test_mixed_suggestion_constraint_split_and_grounding_checks(self):
+        from meeting_rag.minutes import _final_resolution_categories, _validate_minutes_grounding
+
+        sections = {
+            "要点": [],
+            "决定": [
+                {"text": "秀场活动可聘请营销网红和媒体进行直播带货，但活动数量需少量，不能过多。", "segments": [0, 1]},
+                {"text": "我认为应该先清库存再推进下半年方案。", "segments": [2]},
+            ],
+            "待办": [
+                {"text": "坚持三不放过原则：责任人没有得到教训不能放过。", "segments": [3]},
+                {"text": "在会后反复强调三不放过原则。", "segments": [3]},
+            ],
+        }
+        _final_resolution_categories(sections)
+        self.assertEqual([r["text"] for r in sections["决定"]], [
+            "活动数量需少量，不能过多。",
+            "坚持三不放过原则：责任人没有得到教训不能放过。",
+        ])
+        self.assertEqual(len(sections["要点"]), 2)
+        self.assertEqual([r["text"] for r in sections["待办"]], ["在会后反复强调三不放过原则。"])
+
+        # Fine-grained grounding checks: strip past praise, catch hallucinated co-owner & ungrounded date,
+        # keep single-owner tasks and split boundary owner names ("市场|部").
+        transcript = [
+            {"text": "后期需要市场部和设计部把文档发给我，同时这边的话，市场"},
+            {"text": "部也是需要尽快推进调研，把后期安排文档发送给主持人。"},
+            {"text": "需要市场部把合作谈下来，然后你和设计部一起挑选样衣。"},
+            {"text": "机器维护维修人员非常精心尽责我们也给予奖励，不合格不能入库。"},
+            {"text": "公共债务管理委员会督导长官异动后需调整委员性别比例。"},
+        ]
+        check_secs = {
+            "要点": [],
+            "决定": [],
+            "待办": [
+                {"text": "市场部拟定后期安排文档，发送给主持人。", "segments": [1]},
+                {"text": "市场部与生产部共同洽谈合作，并一起挑选样衣。", "segments": [2]},
+                {"text": "生产部完成新款交付；维修人员非常精心尽责给予奖励；严格执行出入库检验。", "segments": [3]},
+                {"text": "公共债务管理委员会调整委员性别比例，目标至113年5月13日。", "segments": [4]},
+            ],
+        }
+        warnings = _validate_minutes_grounding(check_secs, transcript)
+        kinds = [w["kind"] for w in warnings]
+        self.assertIn("missing_co_owner_evidence", kinds)
+        self.assertIn("stripped_past_progress_clause", kinds)
+        self.assertIn("ungrounded_number", kinds)
+        kept_texts = [r["text"] for r in check_secs["待办"]]
+        self.assertIn("市场部拟定后期安排文档，发送给主持人。", kept_texts)
+        self.assertIn("生产部完成新款交付；严格执行出入库检验。", kept_texts)
+        self.assertNotIn("市场部与生产部共同洽谈合作，并一起挑选样衣。", kept_texts)
+        self.assertNotIn("公共债务管理委员会调整委员性别比例，目标至113年5月13日。", kept_texts)
+
+    def test_grounding_numbers_and_atomic_assignments(self):
+        from meeting_rag.minutes import _validate_minutes_grounding
+        transcript = [{"text": t} for t in [
+            "预算120万元，减少3.5%。", "市场部提交清单", "设计部完成样衣",
+            "法务局提交书面报告", "在112", "年6月30日改选",
+        ]]
+        sections = {"待办": [
+            {"text": t, "segments": [0]} for t in
+            ["预算20万元", "预算减少5%", "预算减少35%", "预算120万元，减少3.5%"]
+        ] + [
+            {"text": "市场部提交清单；设计部完成样衣", "segments": [1, 2]},
+            {"text": "法务局提交书面报告，目标至12月", "segments": [3]},
+            {"text": "112年6月30日改选", "segments": [4, 5]},
+        ]}
+        _validate_minutes_grounding(sections, transcript)
+        self.assertEqual([x["text"] for x in sections["待办"]], [
+            "预算120万元，减少3.5%", "市场部提交清单", "设计部完成样衣",
+            "法务局提交书面报告。", "112年6月30日改选"])
+        self.assertEqual(sections["待办"][2]["segments"], [2])
+        self.assertFalse(sections.get("要点"))
+
+    def test_unresolved_questions_and_contrast(self):
+        from meeting_rag.minutes import _final_resolution_categories, _validate_minutes_grounding
+        sections = {"决定": [
+            {"text": "可以采用直播，但是仍需研究。", "segments": [0]},
+            {"text": "可以采用直播，但是活动数量需少量。", "segments": [1]},
+            {"text": "由主管部门持续办理", "segments": [2]},
+        ], "待办": [], "要点": []}
+        _final_resolution_categories(sections)
+        _validate_minutes_grounding(sections, [{"text": t} for t in [
+            "仍需研究", "活动数量需少量", "是不是就让主管部门持续办理"]])
+        self.assertEqual([r["text"] for r in sections["决定"]], ["活动数量需少量。"])
+
+    def test_report_month_does_not_inherit_election_year(self):
+        from meeting_rag.minutes import _validate_minutes_grounding
+        rows = {"待办": [{"text": "法务局于112年6月底报告改选结果", "segments": [0]},
+                       {"text": "法务局于112年6月底报告改选结果", "segments": [2]}]}
+        _validate_minutes_grounding(rows, [{"text": "请法务局在6月底进行报告"},
+                                           {"text": "112年6月30日以后改选"},
+                                           {"text": "法务局于113年6月底报告改选结果"}])
+        self.assertEqual(rows["待办"], [{"text": "法务局于6月底报告改选结果", "segments": [0]}])
+
+    def test_summary_does_not_turn_personal_suggestions_into_mandates(self):
+        from meeting_rag.minutes import _validate_minutes_grounding
+        rows = {"决定": [
+            {"text": "活动需聘请嘉宾，但是人数不能太多。", "segments": [0, 1]},
+            {"text": "开展市场调查；使用官方微博投票。", "segments": [2, 3]},
+        ], "待办": [{"text": "开展市场调查（微博投票），收集客户意见。", "segments": [2, 3]}]}
+        _validate_minutes_grounding(rows, [{"text": x} for x in [
+            "我建议可以聘请嘉宾", "但是人数不能太多",
+            "开展市场调查，收集客户意见", "我个人的建议是您可以在微博上发起投票"]])
+        self.assertEqual([x["text"] for x in rows["决定"]], ["人数不能太多。"])
+        self.assertEqual(rows["待办"][0]["text"], "开展市场调查，收集客户意见。")
+        self.assertEqual(len(rows["要点"]), 2)
+
+    def test_question_is_not_an_assignment_and_repeated_report_keeps_date(self):
+        from meeting_rag.minutes import _validate_minutes_grounding
+        rows = {"待办": [
+            {"text": "业务部持续办理", "segments": [0]},
+            {"text": "财务部于6月底下次例会报告预算", "segments": [1]},
+            {"text": "下次例会请财务部报告预算。", "segments": [1]},
+            {"text": "下次例会请财务部报告决算。", "segments": [1]},
+            {"text": "行政部于8月底下次大会报告海州市政府安全管理委员会改选结果", "segments": [2]},
+            {"text": "下次大会请行政部报告安全管理委员会改选结果。", "segments": [2]},
+        ]}
+        _validate_minutes_grounding(rows, [{"text": "是不是就让业务部持续办理"},
+                                           {"text": "6月底下次例会请财务部报告预算、决算"},
+                                           {"text": "8月底下次大会请行政部报告海州市政府安全管理委员会改选结果"}])
+        self.assertEqual([x["text"] for x in rows["待办"]],
+                         ["财务部于6月底下次例会报告预算", "下次例会请财务部报告决算。",
+                          "行政部于8月底下次大会报告海州市政府安全管理委员会改选结果"])
+
+    def test_standing_rule_decision_kept_and_unowned_duplicate_action_dropped(self):
+        from meeting_rag.minutes import _final_resolution_categories
+
+        sections = {
+            "要点": [],
+            "决定": [
+                {"text": "对质量投诉必须追根溯源，从根源解决问题", "segments": [10, 11]},
+                {"text": "库房通道禁止堆放杂物，发现杂物须及时清理，通道必须保持畅通无阻。", "segments": [20, 21, 22]},
+                {"text": "法务局禁止对外提供客户名单。", "segments": [30, 31]},
+            ],
+            "待办": [
+                {"text": "对质量投诉追根溯源，从根源解决问题", "segments": [10, 11]},
+                {"text": "保持通道畅通无阻，及时清理通道上的杂物", "segments": [20, 21, 22]},
+                {"text": "各单位周五提交通道整改报告", "segments": [20, 21, 22]},
+                {"text": "法务局对外提供客户名单。", "segments": [30, 31]},
+            ],
+        }
+        _final_resolution_categories(sections)
+        self.assertEqual(len(sections["决定"]), 3)
+        self.assertEqual([x["text"] for x in sections["待办"]], [
+            "各单位周五提交通道整改报告",
+            "法务局对外提供客户名单。",
+        ])
+
+    def test_generic_synonym_dedupe_and_distinct_clause_preservation(self):
+        from meeting_rag.minutes import _dedupe_actions
+
+        deduped = _dedupe_actions([
+            {"text": "各部门对下属员工进行安全培训，马上搞大培训提升安全意识", "segments": [1, 2, 3, 4]},
+            {"text": "各相关部门立即组织普通安全培训，提升下边员工安全意识", "segments": [1, 2, 3, 4]},
+            {"text": "研发部门拟定季度计划文档，提交给主管。", "segments": [8, 9]},
+            {"text": "运营部门拟定季度计划文档，提交给主管。", "segments": [8, 9]},
+            {"text": "市场部实地考察客户需求并挖掘批量定制合作。", "segments": [12, 13, 14]},
+            {"text": "市场部实地考察客户需求，挖掘合作机会并推广现有资源。", "segments": [13, 14, 15]},
+        ])
+        texts = [r["text"] for r in deduped]
+        self.assertEqual(len([t for t in texts if "安全培训" in t]), 1)
+        self.assertEqual(len([t for t in texts if "季度计划文档" in t]), 2)
+        self.assertTrue(any("推广现有资源" in t for t in texts))
+
+    def test_intra_clause_dedupe_role_owner_stripping_and_generic_multi_clause(self):
+        from meeting_rag.minutes import _validate_minutes_grounding
+
+        transcript = [
+            {"text": "下属员工对待客户要积极主动，有疑问及时回答。"},
+            {"text": "商品标签不要贴错，避免顾客结账时出现价格纠纷。"},
+            {"text": "常规过渡内容，无角色提及。"},
+            {"text": "通道里遗留的小推车，请区域负责人及时送回规划区。"},
+            {"text": "请市场部与综艺节目洽谈合作，并挑选样品。"},
+            {"text": "每个部门每天都要陈列特价商品，负责区域摆放到位。"},
+        ]
+        sections = {
+            "要点": [],
+            "决定": [],
+            "待办": [
+                {"text": "下属员工对待客户要积极主动，有疑问及时回答；各区域负责人确保商品标签准确无误，避免结账出现价格纠纷。", "segments": [0, 1]},
+                {"text": "各区域负责人及时将遗留小推车送回规划区。", "segments": [3]},
+                {"text": "市场部具体谈综艺节目合作，并共同挑选样品；市场部把综艺节目合作谈下来。", "segments": [4]},
+                {"text": "各区域将折扣商品摆放到门口；每个部门每天都有特价商品并负责区域摆放。", "segments": [5]},
+            ],
+        }
+        warnings = _validate_minutes_grounding(sections, transcript)
+        kinds = [w["kind"] for w in warnings]
+        self.assertIn("ungrounded_role_owner", kinds)
+        self.assertIn("intra_clause_deduped", kinds)
+        texts = [r["text"] for r in sections["待办"]]
+        self.assertIn("确保商品标签准确无误，避免结账出现价格纠纷。", texts)
+        self.assertIn("各区域负责人及时将遗留小推车送回规划区。", texts)
+        self.assertIn("市场部具体谈综艺节目合作，并共同挑选样品。", texts)
+        self.assertTrue(any("各区域将折扣商品摆放到门口；每个部门" in t for t in texts))
+        # Ungrounded fabricated role must never be copied into 要点.
+        self.assertFalse(sections["要点"])
+
+    def test_numeric_direction_conflict_handling(self):
+        from meeting_rag.minutes import _validate_minutes_grounding
+
+        transcript = [
+            {"text": "促销不以单纯降价为主，可以做200增多少或500增多少活动，核心是品牌展示。"},
+            {"text": "本季度预算增加20.5万元，增长3.5%。"},
+        ]
+        sections = {
+            "要点": [],
+            "决定": [
+                {"text": "促销不以单纯降价为主，可设满减活动（如200减多少、500减多少），核心是品牌展示。", "segments": [0]},
+                {"text": "促销不以单纯降价为主，可设置如满200减多少、满500减多少等促销方式。", "segments": [0]},
+                {"text": "本季度预算减少20.5万元。", "segments": [1]},
+                {"text": "本季度预算增加20.5万元，增长3.5%。", "segments": [1]},
+            ],
+            "待办": [],
+        }
+        warnings = _validate_minutes_grounding(sections, transcript)
+        kinds = [w["kind"] for w in warnings]
+        self.assertIn("numeric_direction_conflict_stripped", kinds)
+        self.assertIn("numeric_direction_conflict", kinds)
+        self.assertEqual([r["text"] for r in sections["决定"]], [
+            "促销不以单纯降价为主，可设满减活动，核心是品牌展示。",
+            "促销不以单纯降价为主。",
+            "本季度预算增加20.5万元，增长3.5%。",
+        ])
+        self.assertFalse(sections["要点"])
+
+    def test_bounded_neighbor_and_topic_recovery_respects_boundaries(self):
+        from meeting_rag.minutes import _validate_minutes_grounding
+
+        transcript = [
+            {"text": "之前议题提到绿色能源补贴方案。"},
+            {"text": "案由：第二议题切换。"},
+            {"text": "常规汇报内容。"},
+            {"text": "可以和科学展活动谈一下合作。"},
+            {"text": "常规讨论过渡。"},
+            {"text": "需要市场部去联系门店。"},
+            {"text": "设计部配合穿搭还有秀场"},
+            {"text": "的一个安排需要协作。"},
+            {"text": "背景说明一"},
+            {"text": "有关数位性别暴力议题"},
+            {"text": "背景说明二"},
+            {"text": "请各单位及早准备相关工作。"},
+            {"text": "请生产部配合。"},
+            {"text": "过渡说明。"},
+            {"text": "只要是新款都会保质完成。"},
+        ]
+        sections = {
+            "要点": [],
+            "决定": [],
+            "待办": [
+                {"text": "设计部配合市场部进行秀场安排。", "segments": [6]},
+                {"text": "市场部洽谈科学展活动合作。", "segments": [4]},
+                {"text": "业务组继续跟进绿色能源补贴方案。", "segments": [4]},
+                {"text": "各单位及早准备数位性别暴力相关工作。", "segments": [8, 11]},
+                {"text": "生产部保质完成设计部新款。", "segments": [12]},
+            ],
+        }
+        _validate_minutes_grounding(sections, transcript)
+        by_prefix = {r["text"][:4]: r["segments"] for r in sections["待办"]}
+        self.assertEqual(by_prefix["设计部配"], [5, 6, 7])
+        self.assertIn(3, by_prefix["市场部洽"])
+        # Must stop at "案由：第二议题切换。" and NOT pull segment 0.
+        self.assertNotIn(0, by_prefix["业务组继"])
+        self.assertIn(9, by_prefix["各单位及"])
+        self.assertIn(14, by_prefix["生产部保"])
+
+    def test_consequence_conditional_hedged_and_confirmed_proposal(self):
+        from meeting_rag.minutes import _final_resolution_categories, _validate_minutes_grounding
+
+        transcript = [
+            {"text": "坚持责任制度后，才能杜绝事故再次发生。"},
+            {"text": "我觉得这个方案是可以实行的。"},
+            {"text": "如果需要在展厅这边可以做一个资料研发员的话，比较有价值。"},
+            {"text": "在备注里面可能需要把它多做一些说明，或许大家比较理解。"},
+            {"text": "我建议可以采用线上预约制度，大家讨论后一致同意表决通过。"},
+            {"text": "客户维系要做好，不能只靠老客户；因此要求市场部挖掘新客户。"},
+        ]
+        sections = {
+            "要点": [],
+            "决定": [
+                {"text": "坚持责任制度后，才能杜绝事故再次发生", "segments": [0]},
+                {"text": "方案：改造现有库存清仓。", "segments": [1]},
+                {"text": "会议一致同意采用线上预约制度。", "segments": [4]},
+                {"text": "客户维系必须做好，不能仅靠老客户；因此要求市场部挖掘新客户", "segments": [5]},
+            ],
+            "待办": [
+                {"text": "市场部考虑在调查时拍摄宣传视频，可买热度。", "segments": [0]},
+                {"text": "设计部推出限定款，并考虑邀请嘉宾参与设计。", "segments": [0]},
+                {"text": "在展厅进行资料研发工作。", "segments": [2]},
+                {"text": "在备注中补充说明，以便更好理解。", "segments": [3]},
+            ],
+        }
+        _final_resolution_categories(sections)
+        _validate_minutes_grounding(sections, transcript)
+        d_texts = [r["text"] for r in sections["决定"]]
+        self.assertIn("会议一致同意采用线上预约制度。", d_texts)
+        self.assertIn("客户维系必须做好，不能仅靠老客户。", d_texts)
+        self.assertNotIn("坚持责任制度后，才能杜绝事故再次发生", d_texts)
+        self.assertNotIn("方案：改造现有库存清仓。", d_texts)
+        a_texts = [r["text"] for r in sections["待办"]]
+        self.assertIn("市场部挖掘新客户", a_texts)
+        self.assertIn("设计部推出限定款。", a_texts)
+        self.assertFalse(any("考虑" in t for t in a_texts))
+        self.assertFalse(any("展厅" in t for t in a_texts))
+        self.assertFalse(any("备注" in t for t in a_texts))
+        kp_texts = [r["text"] for r in sections["要点"]]
+        self.assertTrue(any("邀请嘉宾" in t for t in kp_texts))
+        self.assertTrue(any("拍摄宣传视频" in t for t in kp_texts))
+
+    def test_compound_tasks_keep_different_owners_polarity_and_dates(self):
+        from meeting_rag.minutes import _validate_minutes_grounding
+        for second in ["设计部提交客户调查报告", "市场部不得提交客户调查报告", "市场部下周提交客户调查报告"]:
+            first = "市场部提交客户调查报告"
+            rows = {"待办": [{"text": first + "；" + second, "segments": [0, 1]}]}
+            _validate_minutes_grounding(rows, [{"text": first}, {"text": second}])
+            self.assertEqual("；".join(x["text"] for x in rows["待办"]), first + "；" + second)
+
+    def test_optional_invitation_and_unverified_meeting(self):
+        from meeting_rag.minutes import _final_resolution_categories, _validate_minutes_grounding
+        rows = {"决定": [{"text": "活动可邀请嘉宾。", "segments": [0]},
+                       {"text": "活动可邀请嘉宾；人数不能太多。", "segments": [0]},
+                       {"text": "正式决定可邀请专家。", "segments": [1]}],
+                "待办": [{"text": "在班前会、班后会反复强调安全要求", "segments": [2]},
+                       {"text": "销售部负责洽谈活动合作，生产部与销售部共同挑选样品。", "segments": [3]}],
+                "要点": []}
+        _final_resolution_categories(rows)
+        _validate_minutes_grounding(rows, [{"text": t} for t in [
+            "活动可邀请嘉宾，人数不能太多", "正式决定可邀请专家", "反复强调安全要求",
+            "销售部负责洽谈活动合作，你和销售部共同挑选样品"]])
+        self.assertEqual([x["text"] for x in rows["决定"]], ["人数不能太多。", "正式决定可邀请专家。"])
+        self.assertEqual([x["text"] for x in rows["待办"]], ["反复强调安全要求", "销售部负责洽谈活动合作。"])
+
+    def test_report_aliases_and_optional_followup(self):
+        from meeting_rag.minutes import _validate_minutes_grounding
+        rows = {"待办": [
+            {"text": "请财务部于5月底下次管理大会报告预算", "segments": [0, 1]},
+            {"text": "下次委员大会请财务部报告预算", "segments": [0]},
+            {"text": "销售部策划活动，并落实线上宣传推广。", "segments": [2]},
+        ]}
+        _validate_minutes_grounding(rows, [{"text": t} for t in [
+            "下次请财务部报告预算", "5月底进行报告", "我建议可以线上宣传推广，但是销售部策划活动"]])
+        self.assertEqual([x["text"] for x in rows["待办"]],
+                         ["请财务部于5月底下次会议报告预算", "销售部策划活动。"])

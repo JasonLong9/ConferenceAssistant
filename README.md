@@ -1,138 +1,141 @@
-# ConferenceAssistant · 智能会议知识管理
+# ConferenceAssistant · 中文会议知识管理与可信问答
 
 [![CI](https://github.com/JasonLong9/ConferenceAssistant/actions/workflows/validate.yml/badge.svg)](https://github.com/JasonLong9/ConferenceAssistant/actions/workflows/validate.yml)
 
-面向中文多人会议的全流程 AI 应用。支持录音和文件上传、本地语音转写、发言人区分、自动会议纪要、决定与待办提取、可追溯的多轮会议问答。
+**痛点**：多人中文会议动辄 1 小时以上——纪要容易漏掉关键决议或把建议误写成决定，后续问答常无出处、无法回听核实，跨会议待办和决策变更也难以追踪。
+**核心体验**：登录 → 上传/录音 → 本地转写与发言人区分 → 自动纪要（区分决定/待办/要点） → **可定位原文行号与录音时间的混合 RAG 问答** → 跨会议待办关联与决策演变追踪。
 
-**在线查看代码与实验，或在本机启动 8090 工作台体验完整流程。** 从 [部署指南](docs/deployment_v2.md) 获取配置和启动命令，从 [CI 最新成功运行](https://github.com/JasonLong9/ConferenceAssistant/actions/workflows/validate.yml) 下载带校验值的前端与运行包。
+- **从源码体验免密钥 Demo**（内置原创模拟会议，**非现场推理**）：`docker compose -f docker-compose.profiles.yml --profile demo up -d --build`，打开 [http://127.0.0.1:8090/app/](http://127.0.0.1:8090/app/)。
+- **运行包用户**请按 [完整部署指南](docs/deployment_v2.md) 配置后端并使用包内已构建的前端。Demo/Lite 镜像构建、开发和测试命令需要完整源码。
+- **部署与配置**：[运行模式说明](docs/deployment_modes.md) · [完整部署指南](docs/deployment_v2.md) · [CI 工作流](https://github.com/JasonLong9/ConferenceAssistant/blob/main/.github/workflows/validate.yml)
 
 ![会议纪要与原文定位演示（原创模拟数据）](docs/assets/meeting-detail-demo.png)
 
-上图使用原创模拟会议数据，展示历史版本、纪要引用以及点击引用后的原文定位效果。
+> 上图为**原创模拟会议数据**（非真实企业数据，亦非现场 LLM 推理），展示历史版本切换、纪要引用标记及点击后高亮原文片段的效果。
 
-## 快速体验
+## 三种运行模式对比
 
-安装 Docker 后执行：
+| 模式 | 端口 | 目标场景 | 外部依赖与成本 | 支持能力 | 限制 |
+| --- | --- | --- | --- | --- | --- |
+| **Demo** | `127.0.0.1:8090` | 快速体验、面试展示 | 无 GPU、无 API Key、无数据库（零成本） | 内置 `mock-meeting` / `demo-harbor-1/2` 模拟会议、引用定位与拒答演示 | 固定模拟回复，非实时模型推理 |
+| **Lite** | `127.0.0.1:8091` | 本地轻量文档知识库 | SQLite + Chroma + BM25；可选模型 API（默认 `mock` 原文直出） | 上传文字资料、持久化存储与索引、原文行号引用检索 | 不含音视频 ASR 转写；默认回环监听无公网登录 |
+| **Full** | `127.0.0.1:8090` | 完整中文会议生产链路 | MySQL 8 + Milvus + Redis + 本机 ASR/BGE/精排模型 + LLM API（按 token 计费） | GPU 中文转写与发言人区分、自动纪要、混合/自适应 RAG、HTTP Range 206 录音定位、JWT/RBAC、Prometheus/Grafana 监控 | 完整 ASR 建议 CUDA GPU；未配置 API Key 时退回本地摘要 |
 
 ```sh
+# Demo（无需 .env 或 GPU；若 8090 已被占用，请先停用冲突服务或改用独立端口）
 docker compose -f docker-compose.profiles.yml --profile demo up -d --build
+
+# Lite（本地持久化文字资料，可选传入 SILICONFLOW_API_KEY 启用生成）
+docker compose -f docker-compose.profiles.yml --profile lite up -d --build
+
+# 完整模式见 docs/deployment_v2.md（deploy/mysql, deploy/milvus, deploy/redis + API + Worker）
 ```
 
-打开 [演示工作台](http://127.0.0.1:8090/app/)，无需模型密钥、GPU 和外部数据库。Lite 模式支持本地持久化文字资料并可配置实际模型 API，完整模式支持录音转写及生产检索栈。详见 [运行模式说明](docs/deployment_modes.md)。
+> 监控面板（可选叠加，针对已有 8090 API）：`docker compose -f docker-compose.profiles.yml --profile observability up -d`。
 
-## 可复现的评测结果
+## 一条可验证的“问题 → 原文 → 录音”路径
 
-| 验收项目 | 实测变化 |
-| --- | --- |
-| 12 道跨会议问题严格筛查 | 6/12 → 11/12 |
-| 冻结的 11 题 RAG 消融，时间范围 Recall@5 | 纯向量 55.6%，混合检索 63.0% |
-| 92 个音频时间段的 PCM 读取 | 11.794s → 1.222s，波形逐样本一致 |
-| 5 组公开录音专名命中（词表辅助） | 11/17 → 16/17 |
-| 同批音频词表辅助 CER | 16.29% → 14.71% |
-| V3 六组真实录音的冻结纪要词组命中 | 决定 3/7 → 4/7，待办 14/17 → 16/17 |
-| 正式索引三题检索对照平均耗时 | 固定精排 13.89s，自适应 7.40s |
-| 自动化回归 | 后端与评测测试、前端构建、浏览器冒烟测试 |
+1. **Demo 模式（可立即复现）**：在 AI 问答选择 `demo-harbor-1`（模拟数据）→ 提问「预算是多少？」→ 返回 `120万元 [demo-h1-001]` → 点击引用定位至任务文档 **第 1 行**；选择「跨会议检索」并包含 `demo-harbor-1` 与 `demo-harbor-2` → 提问「星港预算有什么变更？」→ 同时列出 4 月 2 日（120 万元）与 4 月 9 日（调整为 135 万元）两处来源；提问「身份证号码」→ 拒答。
+2. **Full 模式（实测路径）**：在 64:43 台北公开会议录音（124 MB WAV）中，详情页通过带作用域的 HttpOnly Cookie 发起原生 **HTTP Range 206** 请求，无需下载整份 WAV：点击专题引用跳转至 `59:37.594` 实测耗时 **0.762s**，决策知识库引用跳转至 `01:12.680` 耗时 **0.280s**（见 [纪要与录音复核报告](docs/p0_resolution_quality.md)）。
 
-上述为冻结的小规模评测，详细数据、标注来源、时延开销和剩余误差见 [扩展评测报告](docs/p2_expanded_evaluation.md)、[RAG 消融报告](docs/p1_evaluation.md) 与 [核心功能复验](docs/p0_release_validation.md)。
+## 可复现的评测结果与已知局限
 
-词表辅助实验合计约 182 秒公开录音；跨会议严格筛查包含真实录音和受控情境，用于衡量事实词组及来源覆盖。引用可定位和回答语义支持分别核验。
+> 所有数据按口径与版本分列；**引用可定位 ≠ 整句语义正确**，**关键词/词组筛查 ≠ 人工语义准确率**。当前尚未开展双人人工盲评（人工复核 **0 人**）。
+
+| 评测项 | 关键结果（实测） | 数据规模与口径说明 | 来源 |
+| --- | --- | --- | --- |
+| **V3 跨会议 QA（24 题）** | 严格通过 `17/24 (70.8%) → 22/24 (91.7%)`；事实 `65/72 → 70/72`；二次逐字引文审计 `67/67 (100%)`；音频 Range 206 `47/47`；P95 `52.391s → 30.061s` | 历史单轮快照（含 11 场公开录音 + 5 场原创受控文本会议）；费用下降主要因 `73.7%` 前缀缓存命中，非算法降本 | [Benchmark V3](docs/benchmark_v3_evaluation.md) |
+| **五方案轮换 RAG 消融（60 次）** | `BM25` `R@5 0.5698 / 6.924s` · `Vector` `0.6053 / 9.010s` · `Hybrid` `0.6682 / 8.781s` · `Hybrid+Rerank` `0.6666 / nDCG@5 0.7478 / 18.099s` · `Adaptive` `0.6682 / 36/41 (87.8%) / 14.717s`（精排触发 `91.7%`） | 12 题 × 5 方案轮换端到端调用；关闭纪要辅助与跨片扩展以隔离检索器。最终发布主张支持率均为 100%（内部候选核验 `54.8%–64.2%`） | [P2-B 消融报告](docs/p2b_adaptive_rag_report.md) |
+| **冻结 V3 纪要三轮在线评测（局限披露）** | 一对一参考 F1：决定 **`34.64%`**（SD `0.92pp`）、待办 **`47.07%`**（SD `2.07pp`）；召回 **`42.86% / 78.43%`**（宽松 `14/17`）；离线补丁重放 F1 **`35.37% / 48.20%`**；**619/619 引用可定位**；**8/8 负对照通过** | 6 场真实公开录音（`Xing4.1-Preview`）；均耗 `170.603s`，参考价估算 `¥0.035/轮`；后两轮 5 组议会负例为事后补测。**未达 85% 历史目标，人工复核 0 人，新输出语义精确率未评** | [纪要与录音复核](docs/p0_resolution_quality.md)（含 Round4 数据） |
+| **PCM 音频窗口复用微基准** | 92 个时间段解码 **11.794s → 1.222s（-89.6%）**，解码 92→6 次，92/92 波形逐样本一致 | 10:27 公开录音无并行单测（单项微基准，非端到端转写加速比） | [P1 报告](docs/p1_evaluation.md) |
+| **精排 CPU 线程优化** | 2 线程 `4231.15ms` → 4 线程 **`2751.57ms`（-35.0%）** | 11 题检索层对照，11/11 前 5 排序 ID 不变 | [P1 报告](docs/p1_evaluation.md) |
+| **可选领域词表保护合并** | 专名命中 `11/17 → 16/17 (94.12%)`，CER `16.29% → 14.71%`，9 干扰词 0 误入；耗时 `+34.8%` | 5 组公开短录音（182s），模拟知情用户输入词表，**非盲测泛化** | [P2 扩展评测](docs/p2_expanded_evaluation.md) |
+| **12 题跨会议混合筛查** | 严格通过 `6/12 → 11/12`，事实 `30/36 → 35/36`，30/30 引用可定位 | 5 组公开语音 + 5 场原创受控情境（非企业真实标注） | [P2 扩展评测](docs/p2_expanded_evaluation.md) |
 
 ## 核心功能
 
-| 模块 | 功能 |
+| 模块 | 主要能力 |
 | --- | --- |
-| 会议处理 | 上传音视频与文档、浏览器录音、暂停继续、断网补传、异步处理与进度反馈 |
-| 中文语音 | faster-whisper Large-v3、GPU 批处理、单份上传的可选专名词表与定向复核、SenseVoice 复核、WeSpeaker 会内匿名发言人区分 |
-| AI 纪要 | Xing4.1-Preview 分批生成、独立缺口复核、人工编辑标记、决定和待办、Word/PDF 导出 |
-| RAG 问答 | BM25 与 BGE 向量混合召回、RRF、按证据缺口启用 ONNX 精排、跨会议范围检索、LangGraph 证据核验与拒答、原文和录音跳转 |
-| 会议工作台 | 登录、会议库、历史版本及版本绑定问答、收藏归档、标签、跨会议待办关联与进展追踪 |
-| 后端可靠性 | 任务租约、断点与重试、幂等上传、SSE、JWT/RBAC、版本化索引 |
+| 会议摄入与可靠性 | 音视频/文档上传、浏览器录音与断网补传、独立 Worker 任务租约与心跳、断点与重试、幂等上传、SSE 进度 |
+| 中文语音处理 | faster-whisper Large-v3（GPU 批处理）、可选单次上传领域词表与保护合并、SenseVoice 复核、WeSpeaker 匿名发言人区分 |
+| 自动纪要与校验 | Xing4.1-Preview 分批提取、缺口与闭幕复核、建议/决定边界保护、数字方向与联合责任方校验、人工编辑标记、Word/PDF 导出 |
+| 可信 RAG 问答 | 繁简折算 BM25 + BGE ONNX 向量混合召回、RRF、按复杂度与置信度启用 ONNX 精排、LangGraph 生成/核验/拒答 |
+| 跨会议追踪与权限 | 2–8 场跨会议比较、待办中心关联与进展事件追踪、决策生命周期管理（未决提议拦截、撤销恢复）、JWT/RBAC 隔离 |
 
-## 系统架构
+## 系统架构（组件可定位至源码）
 
 ```mermaid
 flowchart LR
-    UI["React + TypeScript<br/>Ant Design"] <-->|REST / SSE| API["FastAPI<br/>权限 / 会议 / 任务 / 问答"]
-    API <-->|任务及元数据| DB[("MySQL")]
-    Worker["独立处理 Worker"] <-->|租约 / 断点 / 结果| DB
+    UI["React + TS + Ant Design<br/>frontend/src/"] <-->|REST / SSE / Range 206| API["FastAPI 网关与业务路由<br/>meeting_rag/agent_api.py + api/"]
+    API <-->|任务 / 元数据 / 权限 / 决策图| DB[("MySQL 8 / SQLite<br/>auth.py · decision_graph.py")]
+    Worker["独立处理 Worker<br/>scripts/run_processing_worker.py<br/>meeting_rag/processing.py"] <-->|租约 / 心跳 / 断点| DB
     API --> Files[("共享录音与结果目录")]
     Files <--> Worker
-    Worker --> ASR["Whisper + SenseVoice<br/>WeSpeaker"]
-    ASR --> Notes["会议纪要 / 决定 / 待办"]
-    Notes --> LLM["Xing4.1-Preview<br/>模型 API"]
+    Worker --> ASR["Whisper + SenseVoice + WeSpeaker<br/>audio_speakers.py · asr_review.py"]
+    ASR --> Notes["分批纪要与证据校验<br/>meeting_rag/minutes.py"]
+    Notes --> LLM["Xing4.1-Preview API<br/>real_agent.py"]
     Worker --> Files
-    API --> Index["版本索引"]
-    Index --> Milvus[("Milvus")]
+    API --> Index["版本化索引"]
+    Index --> Milvus[("Milvus / Lite Chroma")]
     Index --> DB
-    API --> RAG["LangGraph<br/>证据检查 / 生成 / 引用核验"]
-    RAG --> Search["BGE + BM25<br/>RRF + Reranker"]
+    API --> RAG["LangGraph 核验与拒答<br/>real_agent.py · agent.py"]
+    RAG --> Search["BM25 + BGE + RRF + ONNX Reranker<br/>retrieval/adaptive.py · reranker.py"]
     Search --> Milvus
     Search --> DB
-    Search --> Redis[("Redis 候选缓存")]
+    Search --> Redis[("Redis 候选缓存<br/>search_cache.py")]
     RAG --> LLM
 ```
 
-历史版本问题使用对应处理结果的原文进行独立检索。人工编辑的纪要保存来源状态，未核验的改写不会作为 AI 的原文证据。
+- **版本隔离**：历史版本问答读取对应处理结果的原文，人工编辑纪要保留来源状态，不充当 AI 原文证据。
+- **跨会议连续性**：待办与决策图支持同项目时间线追踪、连续滞留识别与权限范围过滤，避免未授权或跨项目误串。
 
-在 AI 问答中选择“跨会议检索”，可以指定 2–8 场会议比较决定、讨论和待办，每条引用对应所属会议及原文时间。待办中心支持关联不同会议的后续工作、更新状态及进展说明，并按负责人和关联组查看完成情况。
+## 快速开始（源码完整模式）
 
-比较决定时区分正式修订、待确认意见和不同项目。待办进展保留状态、负责人和截止日期的前后记录，允许解除误关联。上传音视频时可选填项目名称、人名、机构或品牌，词表仅用于该次上传的语音识别。
+环境要求：Python 3.12、Node.js 22、FFmpeg/FFprobe、Docker Compose v2（GPU 转写需 CUDA 及本机模型权重）。
 
-真实会议信息检索及正式环境验收数据见 [P2 跨会议评测](docs/p2_evaluation.md) 和 [跨会议冲突、进展及专名扩展评测](docs/p2_expanded_evaluation.md)。
+1. 安装 Python 依赖与 FFmpeg，准备 Whisper、BGE 与 ONNX 精排权重（详见 [部署指南](docs/deployment_v2.md)）。
+2. 复制 `.env.example` 为 `.env`，配置 MySQL、Milvus、Redis 与模型密钥。
+3. 启动依赖容器、构建前端、创建管理员账号，分别启动 `scripts/run_agent_api.py` 与 `scripts/run_processing_worker.py`。
+4. 访问 [http://127.0.0.1:8090/app/](http://127.0.0.1:8090/app/)。
 
-## 快速开始
+早期 8080 音频服务与独立实验归档于 [legacy](legacy/README.md)。
 
-建议使用 Windows 11 或支持 Python 3.12 的开发环境、Node.js 22、FFmpeg。GPU 加速需要可用 CUDA 及本机模型文件。
-
-1. 安装 Python 依赖与 FFmpeg，准备语音、声纹、BGE 和精排模型。
-2. 配置本机 `.env`，启动 MySQL、Milvus 与 Redis 容器。
-3. 构建前端，启动 FastAPI 和处理 Worker。
-4. 创建本机管理员，打开 [http://127.0.0.1:8090/app/](http://127.0.0.1:8090/app/)。
-
-详细的可复现命令与变量说明见 [部署指南](docs/deployment_v2.md)。早期 8080 音频服务、独立实验和对应 Docker 配置归档于 [legacy](legacy/README.md)，现行工作台的数据库 Compose 配置在 `deploy/`。
-
-## 真实评测与技术对照
-
-项目维护公开语料清单、真实接口测试脚本、模型调用量与检索评测。真实会议录音与人工逐字稿保存在本机忽略目录。
-
-评测基线使用 `eval-p0-baseline`、`eval-p1-baseline` 等版本标签，可通过 `git rev-parse <标签>` 获取对应提交并按评测文档复现。受控情境、AI 辅助复核和人工标注语料分别记录。
-
-完整 P0/P1/P2 开发任务、核验依据和剩余质量项见 [开发任务验收清单](docs/acceptance_checklist.md)。
-
-- [P0 可信问答与独立会议评测](docs/p0_evaluation.md) 记录真实中文会议、版本引用、决定待办与问答测试。
-- [纪要提取与录音复核专项](docs/p0_resolution_quality.md) 记录 V3 冻结评测与同一小时级录音的决定、待办、引用及耗时对照。
-- [P1 中文转写及 RAG 消融实验](docs/p1_evaluation.md) 对比中文专名、转写误差、处理速度、不同检索模式及模型调用成本。
-- [历史离线精排实验](docs/offline_reranker.md) 和 [混合检索与数据库验证](docs/milvus_mysql_retrieval.md) 提供原始技术选型实验。
-
-不同录音和机器配置的耗时不能直接归因于代码改动。引用文字匹配、答案关键词覆盖、决定待办事实命中及人工语义判断分别报告。
-
-## 开发与自动化验证
-
-后端单元测试使用确定性模型或本地测试数据，不需要真实外部模型密钥。
+## 自动化验证与持续交付
 
 ```powershell
-python -m unittest discover -s tests/rag -p "test_*.py" -v
-python -m unittest discover -s tests/evaluation -p "test_*.py" -v
-Set-Location frontend
-npm ci
-npm run build
+# 后端、评测、标注离线回归（无需真实模型密钥）
+.\.venv-rag\Scripts\python.exe -X utf8 -B -m unittest discover -s tests/rag -p 'test_*.py' -q
+.\.venv-rag\Scripts\python.exe -X utf8 -B -m unittest discover -s tests/evaluation -p 'test_*.py' -q
+.\.venv-rag\Scripts\python.exe -X utf8 -B -m unittest discover -s tests/annotation -p 'test_*.py' -q
+
+# 前端生产构建
+Set-Location frontend; npm ci; npm run build
+
+# 轻量部署容器烟测
+python scripts/verify_lightweight_modes.py
 ```
 
-GitHub Actions 在 main、Pull Request 和手动触发时运行后端及评测回归、前端构建和浏览器冒烟测试。浏览器测试覆盖会议库分页与服务端搜索、问答引用和拒答。main 的验证通过后自动生成并发布完整运行包及 SHA256 校验值，可从 Actions 制品下载部署。真实 Xing 与公开音频评测按需手动运行。
+[GitHub Actions (`validate.yml`)](https://github.com/JasonLong9/ConferenceAssistant/blob/main/.github/workflows/validate.yml) 覆盖三套 Python 回归、Ruff 高信噪检查、MySQL 8 + Redis 服务容器集成、TypeScript/Vite 构建、Playwright 浏览器冒烟、Demo/Lite 容器烟测、运行时 ZIP 打包与 SHA-256 校验。**推送 `v*` 标签才会触发 GitHub Release**。
 
 ## 项目结构
 
 | 路径 | 说明 |
 | --- | --- |
-| `frontend/src/` | React 工作台和会议详情 |
-| `meeting_rag/` | FastAPI、任务处理、音频识别、RAG、权限及数据层 |
-| `scripts/` | 启动、迁移、真实接口与评测脚本 |
-| `eval_data/`、`evaluation/` | 评测清单、检索指标与实验 |
-| `tests/rag/` | 后端自动化测试、离线与真实接口浏览器测试 |
-| `deploy/` | MySQL、Milvus、Redis 配置 |
-| `legacy/` | 早期 8080 音频服务、实验及第三方依赖 |
-| `docs/` | 部署、技术实验与验收文档 |
+| `frontend/src/` | React + Ant Design 工作台、会议详情、待办中心与决策追踪 |
+| `meeting_rag/` | FastAPI、处理 Worker、语音转写与复核、纪要提取、RAG、权限与决策图 |
+| `scripts/` | API/Worker 启动、建账、打包（`build_delivery.py`）与评测脚本 |
+| `eval_data/`、`evaluation/` | 评测清单、排序指标（含 `nDCG@5`）与实验 |
+| `tests/{rag,evaluation,annotation}/` | 后端、评测、标注回归及浏览器冒烟 |
+| `deploy/` | MySQL、Milvus、Redis 与 Prometheus/Grafana 监控配置 |
+| `docs/` | 部署指南、技术实验报告、架构与验收清单 |
+| `legacy/` | 早期 8080 音频服务、实验与第三方依赖归档 |
 
-## 数据与模型
+## 延伸阅读
 
-语音识别、声纹、向量检索和重排在本地执行。云端 AI 纪要和问答向所选模型服务发送必要的会议文字。使用本机 `.env` 保管密钥，录音、模型权重、数据库和私人会议内容保留在本地。发言人编号用于会内区分，需要人工确认真实身份。
+- [运行模式与模块化结构](docs/deployment_modes.md) · [部署指南（8090）](docs/deployment_v2.md) · [处理流程说明](docs/processing_pipeline.md)
+- [Benchmark V3 评测报告](docs/benchmark_v3_evaluation.md) · [P2-B 自适应 RAG 消融](docs/p2b_adaptive_rag_report.md) · [纪要提取与录音复核](docs/p0_resolution_quality.md)
+- [P0 核心功能复验](docs/p0_release_validation.md) · [P1 中文转写与消融](docs/p1_evaluation.md) · [P2 跨会议与专名扩展](docs/p2_expanded_evaluation.md) · [开发验收清单](docs/acceptance_checklist.md)
+
+## 数据与隐私
+
+语音识别、声纹、向量检索与精排在本地执行；仅云端 AI 纪要与问答会向所选模型服务发送必要文本。密钥、录音、模型权重、数据库及私人会议内容仅保存在本机 `.env` / 忽略目录中。匿名发言人编号需人工确认真实身份。
